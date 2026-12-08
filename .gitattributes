@@ -1,0 +1,8 @@
+# Keep scripts and GitHub Actions workflows Unix-compatible on Linux runners.
+* text=auto
+*.sh text eol=lf
+gradlew text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.gradle text eol=lf
+*.properties text eol=lf
