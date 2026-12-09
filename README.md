@@ -6,7 +6,7 @@ The Android app is a small native WebView shell around the single-file web app. 
 
 ## GitHub Actions: build APK and refresh `latest`
 
-The workflow in `.github/workflows/build-apk.yml` runs on every push to `main` or `master` (and can be started manually from **Actions → Build APK and refresh latest release → Run workflow**). It installs SDK 37 from the preview/canary channel (`sdkmanager --channel=3`) and sets the Gradle wrapper's executable bit in the Linux runner. Each successful run:
+The workflow in `.github/workflows/build-apk.yml` runs on every push to `main` or `master` (and can be started manually from **Actions → Build APK and refresh latest release → Run workflow**). It installs the published Android 17 platform package `platforms;android-37.0` and sets the Gradle wrapper's executable bit in the Linux runner. Each successful run:
 
 1. builds `app-debug.apk`;
 2. uploads it as the 30-day Actions artifact `smart-school-schedule-debug-apk`;
