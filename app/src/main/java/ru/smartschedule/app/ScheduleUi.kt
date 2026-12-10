@@ -3,22 +3,17 @@ package ru.smartschedule.app
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -27,24 +22,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -52,7 +41,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -82,8 +70,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -103,7 +98,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.ceil
-import kotlin.math.sin
 
 private enum class Mood { LESSON, FREEDOM, BREAK, ALARM, CRITICAL, BEFORE, DONE, OFF, SUNDAY }
 private enum class Screen { HOME, SETTINGS }
@@ -296,7 +290,6 @@ internal fun ScheduleRoot(
     var data by remember { mutableStateOf<ScheduleData?>(null) }
     var screen by remember { mutableStateOf(Screen.HOME) }
     var selectedDay by remember { mutableIntStateOf(currentDayIndex().coerceIn(0, 5)) }
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -305,20 +298,25 @@ internal fun ScheduleRoot(
         scope.launch(Dispatchers.IO) { ScheduleCodec.save(context, next) }
     }
     fun announce(message: String) { scope.launch { snackbar.showSnackbar(message) } }
+    fun exportSchedule(schedule: ScheduleData) {
+        scope.launch {
+            val json = withContext(Dispatchers.IO) { ScheduleCodec.encode(schedule) }
+            onExport(json)
+        }
+    }
 
     LaunchedEffect(context) {
         data = withContext(Dispatchers.IO) { ScheduleCodec.load(context) }
     }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(1000)
-            nowMillis = System.currentTimeMillis()
             val current = data
             val week = ScheduleCodec.currentWeekId()
             if (current != null && current.overrideWeekId != week) {
                 persist(current.copy(overrideWeekId = week, overrides = emptyMap()))
                 snackbar.showSnackbar("Новая неделя — замены сброшены")
             }
+            delay(60_000)
         }
     }
     LaunchedEffect(importedBackupJson) {
@@ -351,19 +349,14 @@ internal fun ScheduleRoot(
                 label = "main-settings-navigation"
             ) { target ->
                 if (target == Screen.HOME) {
-                    val hero by remember(currentData) { derivedStateOf { computeHero(currentData, nowMillis) } }
                     val schedule = remember(currentData, selectedDay) { scheduledLessons(currentData, selectedDay) }
-                    val dayHighlights by remember(currentData, selectedDay) { derivedStateOf { highlights(currentData, selectedDay, nowMillis) } }
                     HomeScreen(
                         data = currentData,
-                        hero = hero,
                         lessons = schedule,
-                        highlights = dayHighlights,
                         selectedDay = selectedDay,
-                        nowMillis = nowMillis,
                         onSelectDay = { selectedDay = it },
                         onSettings = { screen = Screen.SETTINGS; selectedDay = currentDayIndex().coerceIn(0, 5) },
-                        onExport = { onExport(ScheduleCodec.encode(currentData)) },
+                        onExport = { exportSchedule(currentData) },
                         onImport = onImport,
                         onNavigate = { if (it == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5); screen = it }
                     )
@@ -373,7 +366,7 @@ internal fun ScheduleRoot(
                         initialDay = selectedDay,
                         onBack = { screen = Screen.HOME },
                         onNavigate = { if (it == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5); screen = it },
-                        onExport = { onExport(ScheduleCodec.encode(currentData)) },
+                        onExport = { exportSchedule(currentData) },
                         onImport = onImport,
                         onSave = { persist(it) },
                         onMessage = ::announce
@@ -386,13 +379,55 @@ internal fun ScheduleRoot(
 }
 
 @Composable
+private fun LiveHeroCard(data: ScheduleData) {
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+    val hero by remember(data) { derivedStateOf { computeHero(data, nowMillis) } }
+    HeroCard(hero)
+}
+
+@Composable
+private fun DayLessonSection(data: ScheduleData, day: Int, lessons: List<LessonAt>, onSettings: () -> Unit) {
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(day) {
+        if (day == currentDayIndex()) {
+            while (true) {
+                nowMillis = System.currentTimeMillis()
+                delay(15_000)
+            }
+        }
+    }
+    val currentHighlights by remember(data, day) { derivedStateOf { highlights(data, day, nowMillis) } }
+    if (lessons.isEmpty()) {
+        EmptyScheduleCard(onSettings)
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            lessons.forEachIndexed { position, item ->
+                if (position > 0) {
+                    val gap = item.slot.start - lessons[position - 1].slot.end
+                    if (gap > 0) BreakDivider(gap)
+                }
+                LessonCard(
+                    item = item,
+                    isCurrent = currentHighlights.active == item.index,
+                    isNext = currentHighlights.next == item.index,
+                    isReplacement = data.overrides[day]?.containsKey(item.index) == true
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun HomeScreen(
     data: ScheduleData,
-    hero: HeroState,
     lessons: List<LessonAt>,
-    highlights: Highlights,
     selectedDay: Int,
-    nowMillis: Long,
     onSelectDay: (Int) -> Unit,
     onSettings: () -> Unit,
     onExport: () -> Unit,
@@ -406,7 +441,7 @@ private fun HomeScreen(
             contentPadding = PaddingValues(start = 16.dp, top = 5.dp, end = 16.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
-            item(key = "hero") { HeroCard(hero, nowMillis) }
+            item(key = "hero") { LiveHeroCard(data) }
             item(key = "week-strip") {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     SectionHeading("Твоя неделя", "Выбери день и проверь, что дальше")
@@ -424,29 +459,74 @@ private fun HomeScreen(
                     }
                 }
             }
-            if (lessons.isEmpty()) {
-                item(key = "empty-day") { EmptyScheduleCard(onSettings) }
-            } else {
-                itemsIndexed(lessons, key = { _, item -> "lesson-${selectedDay}-${item.index}" }) { position, item ->
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        if (position > 0) {
-                            val gap = item.slot.start - lessons[position - 1].slot.end
-                            if (gap > 0) BreakDivider(gap)
-                        }
-                        LessonCard(
-                            item = item,
-                            isCurrent = highlights.active == item.index,
-                            isNext = highlights.next == item.index,
-                            isReplacement = data.overrides[selectedDay]?.containsKey(item.index) == true
-                        )
-                    }
-                }
+            item(key = "day-lessons") {
+                DayLessonSection(data, selectedDay, lessons, onSettings)
             }
             item(key = "footer") {
                 Text("Недельные изменения сбрасываются автоматически в понедельник.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 3.dp, vertical = 3.dp))
             }
         }
         AppNavigationBar(Screen.HOME, onNavigate)
+    }
+}
+
+private enum class AppGlyph { TODAY, TUNE, BACK, EXPORT, IMPORT, NEXT, CHEVRON_DOWN }
+
+@Composable
+private fun AppGlyphIcon(
+    glyph: AppGlyph,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    cutout: Color = MaterialTheme.colorScheme.surfaceContainer
+) {
+    Canvas(modifier.size(26.dp)) {
+        val scale = size.minDimension / 24f
+        val strokeWidth = 2.1f * scale
+        fun point(x: Float, y: Float) = Offset(x * scale, y * scale)
+        fun path(vararg points: Offset) {
+            if (points.size < 2) return
+            val vector = Path().apply {
+                moveTo(points.first().x, points.first().y)
+                points.drop(1).forEach { lineTo(it.x, it.y) }
+            }
+            drawPath(vector, tint, style = Stroke(strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+            drawLine(tint, point(x1, y1), point(x2, y2), strokeWidth, cap = StrokeCap.Round)
+        }
+        when (glyph) {
+            AppGlyph.TODAY -> {
+                drawRoundRect(tint, point(3.5f, 5f), Size(17f * scale, 16f * scale), CornerRadius(3.2f * scale), style = Stroke(strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                line(3.8f, 9.2f, 20.2f, 9.2f)
+                line(8f, 3f, 8f, 7f)
+                line(16f, 3f, 16f, 7f)
+                listOf(8f to 13f, 12f to 13f, 16f to 13f, 8f to 17f, 12f to 17f).forEach { (x, y) ->
+                    drawCircle(tint, 0.85f * scale, point(x, y))
+                }
+            }
+            AppGlyph.TUNE -> {
+                line(3.5f, 5f, 20.5f, 5f)
+                line(3.5f, 12f, 20.5f, 12f)
+                line(3.5f, 19f, 20.5f, 19f)
+                listOf(9f to 5f, 15f to 12f, 7f to 19f).forEach { (x, y) ->
+                    drawCircle(cutout, 2.5f * scale, point(x, y))
+                    drawCircle(tint, 2.5f * scale, point(x, y), style = Stroke(strokeWidth, cap = StrokeCap.Round))
+                }
+            }
+            AppGlyph.BACK -> path(point(19f, 12f), point(5f, 12f), point(11f, 6f), point(5f, 12f), point(11f, 18f))
+            AppGlyph.EXPORT -> {
+                path(point(5f, 15f), point(5f, 19f), point(19f, 19f), point(19f, 15f))
+                path(point(12f, 16f), point(12f, 4f), point(7.5f, 8.5f))
+                path(point(12f, 4f), point(16.5f, 8.5f))
+            }
+            AppGlyph.IMPORT -> {
+                path(point(5f, 15f), point(5f, 19f), point(19f, 19f), point(19f, 15f))
+                path(point(12f, 4f), point(12f, 16f), point(7.5f, 11.5f))
+                path(point(12f, 16f), point(16.5f, 11.5f))
+            }
+            AppGlyph.NEXT -> path(point(4f, 12f), point(19f, 12f), point(13f, 6f), point(19f, 12f), point(13f, 18f))
+            AppGlyph.CHEVRON_DOWN -> path(point(6f, 9f), point(12f, 15f), point(18f, 9f))
+        }
     }
 }
 
@@ -460,29 +540,30 @@ private fun AppHeader(onSettings: () -> Unit, onExport: () -> Unit, onImport: ()
     ) {
         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(48.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                Text("◷", color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                AppGlyphIcon(AppGlyph.TODAY, modifier = Modifier.size(27.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer, cutout = MaterialTheme.colorScheme.primaryContainer)
             }
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text("Расписание", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             Text(date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        HeaderAction("⇩", "Экспорт JSON", onExport)
-        HeaderAction("⇧", "Импорт JSON", onImport)
-        HeaderAction("⚙", "Настройки", onSettings)
+        HeaderAction(AppGlyph.EXPORT, "Экспорт JSON", onExport)
+        HeaderAction(AppGlyph.IMPORT, "Импорт JSON", onImport)
+        HeaderAction(AppGlyph.TUNE, "Настройки", onSettings)
     }
 }
 
 @Composable
-private fun HeaderAction(symbol: String, description: String, onClick: () -> Unit) {
+private fun HeaderAction(glyph: AppGlyph, description: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.68f),
-        modifier = Modifier.padding(horizontal = 2.dp).size(38.dp).semantics { contentDescription = description }
+        shape = RoundedCornerShape(15.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)),
+        modifier = Modifier.padding(horizontal = 2.dp).size(44.dp).semantics { contentDescription = description }
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(symbol, color = MaterialTheme.colorScheme.primary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            AppGlyphIcon(glyph, modifier = Modifier.size(25.dp), tint = MaterialTheme.colorScheme.primary, cutout = MaterialTheme.colorScheme.surfaceContainerHigh)
         }
     }
 }
@@ -523,26 +604,20 @@ private fun DaySelector(selectedDay: Int, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-private fun HeroCard(state: HeroState, nowMillis: Long) {
+private fun HeroCard(state: HeroState) {
     val scheme = MaterialTheme.colorScheme
     val palette = paletteFor(state.mood, scheme)
     val isUrgent = state.mood == Mood.ALARM || state.mood == Mood.CRITICAL
     val container by animateColorAsState(palette.container, spring(stiffness = Spring.StiffnessLow), label = "expressive-hero-color")
     val corner by animateDpAsState(if (isUrgent) 38.dp else 28.dp, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow), label = "expressive-hero-shape")
     val shape = RoundedCornerShape(topStart = corner, topEnd = 22.dp, bottomEnd = corner, bottomStart = 22.dp)
-    val infinite = rememberInfiniteTransition(label = "countdown-pulse")
-    val pulse by infinite.animateFloat(1f, 1.045f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
-    val secondsLeft = remember(state.timer) {
-        state.timer.split(':').takeIf { it.size == 2 }?.let { (m, s) -> (m.toIntOrNull() ?: 0) * 60 + (s.toIntOrNull() ?: 0) } ?: Int.MAX_VALUE
-    }
     val shouldPulse = state.mood == Mood.FREEDOM || isUrgent
-    val scale by animateFloatAsState(if (shouldPulse) pulse else 1f, spring(dampingRatio = 0.65f), label = "countdown-scale")
-    val shake = if (state.mood == Mood.CRITICAL && secondsLeft in 1..30) (sin(nowMillis / 44.0) * 3.5).toFloat() else 0f
+    val scale by animateFloatAsState(if (shouldPulse) 1.025f else 1f, spring(dampingRatio = 0.65f), label = "countdown-scale")
     var showElapsed by remember { mutableStateOf(false) }
     val progress by animateFloatAsState(state.progress, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow), label = "lesson-progress")
 
     Surface(
-        modifier = Modifier.fillMaxWidth().graphicsLayer(translationX = shake),
+        modifier = Modifier.fillMaxWidth(),
         shape = shape,
         color = container,
         contentColor = palette.onContainer,
@@ -622,7 +697,7 @@ private fun NextCard(state: HeroState, palette: HeroPalette) {
                 )
                 if (next != null) Text("Начало в ${next.slot.startText}", style = MaterialTheme.typography.bodySmall, color = palette.onContainer.copy(alpha = 0.72f))
             }
-            Text("→", style = MaterialTheme.typography.headlineSmall, color = palette.accent, modifier = Modifier.padding(horizontal = 8.dp))
+            AppGlyphIcon(AppGlyph.NEXT, modifier = Modifier.padding(horizontal = 8.dp).size(24.dp), tint = palette.accent, cutout = palette.container)
             Column(horizontalAlignment = Alignment.End) {
                 Text("КАБИНЕТ", style = MaterialTheme.typography.labelSmall, color = palette.onContainer.copy(alpha = 0.68f))
                 Text(next?.lesson?.room?.ifBlank { "—" } ?: if (state.mood == Mood.SUNDAY) "—" else "⌂", style = MaterialTheme.typography.titleLarge, color = palette.onContainer, fontWeight = FontWeight.Black, maxLines = 1)
@@ -720,20 +795,35 @@ private fun SemanticTag(label: String, container: Color, onContainer: Color) {
 
 @Composable
 private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+    val colors = MaterialTheme.colorScheme
+    NavigationBar(containerColor = colors.surfaceContainer) {
         NavigationBarItem(
             selected = screen == Screen.HOME,
             onClick = { onNavigate(Screen.HOME) },
-            icon = { Text("◷", color = if (screen == Screen.HOME) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp) },
-            label = { Text("Сегодня", color = if (screen == Screen.HOME) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant) },
-            colors = androidx.compose.material3.NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.secondaryContainer)
+            icon = {
+                AppGlyphIcon(
+                    AppGlyph.TODAY,
+                    modifier = Modifier.size(26.dp),
+                    tint = if (screen == Screen.HOME) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                    cutout = colors.secondaryContainer
+                )
+            },
+            label = { Text("Сегодня", style = MaterialTheme.typography.labelMedium, color = if (screen == Screen.HOME) colors.onSurface else colors.onSurfaceVariant) },
+            colors = androidx.compose.material3.NavigationBarItemDefaults.colors(indicatorColor = colors.secondaryContainer)
         )
         NavigationBarItem(
             selected = screen == Screen.SETTINGS,
             onClick = { onNavigate(Screen.SETTINGS) },
-            icon = { Text("✳", color = if (screen == Screen.SETTINGS) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 19.sp) },
-            label = { Text("Настроить", color = if (screen == Screen.SETTINGS) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant) },
-            colors = androidx.compose.material3.NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.secondaryContainer)
+            icon = {
+                AppGlyphIcon(
+                    AppGlyph.TUNE,
+                    modifier = Modifier.size(26.dp),
+                    tint = if (screen == Screen.SETTINGS) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                    cutout = colors.secondaryContainer
+                )
+            },
+            label = { Text("Настроить", style = MaterialTheme.typography.labelMedium, color = if (screen == Screen.SETTINGS) colors.onSurface else colors.onSurfaceVariant) },
+            colors = androidx.compose.material3.NavigationBarItemDefaults.colors(indicatorColor = colors.secondaryContainer)
         )
     }
 }
@@ -760,13 +850,13 @@ private fun SettingsScreen(
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            HeaderAction("‹", "Назад", onBack)
+            HeaderAction(AppGlyph.BACK, "Назад", onBack)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text("Настройки", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                 Text("Обычное расписание и замены", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            HeaderAction("⇩", "Экспорт JSON", onExport)
-            HeaderAction("⇧", "Импорт JSON", onImport)
+            HeaderAction(AppGlyph.EXPORT, "Экспорт JSON", onExport)
+            HeaderAction(AppGlyph.IMPORT, "Импорт JSON", onImport)
         }
         LazyColumn(
             modifier = Modifier.weight(1f),
@@ -935,7 +1025,7 @@ private fun PresetPanel(
             Box {
                 FilledTonalButton(onClick = onExpand, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface)) {
                     Text(selectedPreset.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
-                    Text("⌄", color = MaterialTheme.colorScheme.primary)
+                    AppGlyphIcon(AppGlyph.CHEVRON_DOWN, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary, cutout = MaterialTheme.colorScheme.surfaceContainerHigh)
                 }
                 DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
                     presets.forEach { preset ->
