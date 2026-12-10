@@ -12,6 +12,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -402,7 +403,7 @@ private fun HomeScreen(
         AppHeader(onSettings, onExport, onImport)
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, top = 5.dp, bottom = 18.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 5.dp, end = 16.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             item(key = "hero") { HeroCard(hero, nowMillis) }
@@ -782,7 +783,7 @@ private fun SettingsScreen(
         }
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, top = 3.dp, bottom = 18.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 3.dp, end = 16.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             item(key = "schedule-intro") {
