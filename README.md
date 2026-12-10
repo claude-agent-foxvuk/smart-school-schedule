@@ -11,7 +11,8 @@ A native Android school timetable built with Kotlin, Jetpack Compose, and Materi
 - An optional built-in timetable preset (neutral ID `preset-7e3a9c`) and user-created reusable presets.
 - JSON import/export through Android's system document picker; data is stored locally with SharedPreferences.
 - System light/dark theme, safe status/navigation-bar insets, and adaptive neon-violet clock launcher icon.
-- Settings data is loaded/saved off the main thread; the editor uses a lazy list and spring-based screen transitions.
+- Settings data and JSON backup serialization run off the main thread; the editor uses a lazy list.
+- The live timer is isolated to its own card, lesson highlighting updates at a lower cadence, and no perpetual animation runs while idle.
 
 **Migration from the old WebView build:** its browser storage is separate from native app storage. Before replacing/uninstalling the old APK, export a JSON backup there; the native app accepts the existing `smart-school-schedule` backup format and can import that file.
 

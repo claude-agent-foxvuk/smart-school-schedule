@@ -483,7 +483,7 @@ private fun AppGlyphIcon(
         val scale = size.minDimension / 24f
         val strokeWidth = 2.1f * scale
         fun point(x: Float, y: Float) = Offset(x * scale, y * scale)
-        fun path(vararg points: Offset) {
+        fun path(points: List<Offset>) {
             if (points.size < 2) return
             val vector = Path().apply {
                 moveTo(points.first().x, points.first().y)
@@ -513,19 +513,19 @@ private fun AppGlyphIcon(
                     drawCircle(tint, 2.5f * scale, point(x, y), style = Stroke(strokeWidth, cap = StrokeCap.Round))
                 }
             }
-            AppGlyph.BACK -> path(point(19f, 12f), point(5f, 12f), point(11f, 6f), point(5f, 12f), point(11f, 18f))
+            AppGlyph.BACK -> path(listOf(point(19f, 12f), point(5f, 12f), point(11f, 6f), point(5f, 12f), point(11f, 18f)))
             AppGlyph.EXPORT -> {
-                path(point(5f, 15f), point(5f, 19f), point(19f, 19f), point(19f, 15f))
-                path(point(12f, 16f), point(12f, 4f), point(7.5f, 8.5f))
-                path(point(12f, 4f), point(16.5f, 8.5f))
+                path(listOf(point(5f, 15f), point(5f, 19f), point(19f, 19f), point(19f, 15f)))
+                path(listOf(point(12f, 16f), point(12f, 4f), point(7.5f, 8.5f)))
+                path(listOf(point(12f, 4f), point(16.5f, 8.5f)))
             }
             AppGlyph.IMPORT -> {
-                path(point(5f, 15f), point(5f, 19f), point(19f, 19f), point(19f, 15f))
-                path(point(12f, 4f), point(12f, 16f), point(7.5f, 11.5f))
-                path(point(12f, 16f), point(16.5f, 11.5f))
+                path(listOf(point(5f, 15f), point(5f, 19f), point(19f, 19f), point(19f, 15f)))
+                path(listOf(point(12f, 4f), point(12f, 16f), point(7.5f, 11.5f)))
+                path(listOf(point(12f, 16f), point(16.5f, 11.5f)))
             }
-            AppGlyph.NEXT -> path(point(4f, 12f), point(19f, 12f), point(13f, 6f), point(19f, 12f), point(13f, 18f))
-            AppGlyph.CHEVRON_DOWN -> path(point(6f, 9f), point(12f, 15f), point(18f, 9f))
+            AppGlyph.NEXT -> path(listOf(point(4f, 12f), point(19f, 12f), point(13f, 6f), point(19f, 12f), point(13f, 18f)))
+            AppGlyph.CHEVRON_DOWN -> path(listOf(point(6f, 9f), point(12f, 15f), point(18f, 9f)))
         }
     }
 }
