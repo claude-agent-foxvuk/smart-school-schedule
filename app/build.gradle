@@ -46,9 +46,9 @@ android {
         }
         release {
             signingConfig releaseKeyStorePath ? signingConfigs.release : signingConfigs.debug
-            minifyEnabled true
-            shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            // Keep this release variant unminified while diagnosing Samsung Android 17 startup failures.
+            minifyEnabled false
+            shrinkResources false
         }
     }
 

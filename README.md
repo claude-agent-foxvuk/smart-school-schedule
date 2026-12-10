@@ -23,7 +23,7 @@ A native Android school timetable built with Kotlin, Jetpack Compose, and Materi
 
 ## GitHub Actions Release APK and update service
 
-The workflow at `.github/workflows/build-apk.yml` runs unit tests and builds the optimized `assembleRelease` APK on every push to `main` or `master`, and can also be run manually from **Actions → Build Release APK and refresh latest release → Run workflow**. Each successful run updates the mutable `latest` Git tag and **Latest build** GitHub Release with `app-release.apk`. CI signs it with the repository's persistent update key so later APKs can update it in place. The app checks that release through GitHub's public API and uses the embedded commit build ID to distinguish builds; this is independent of the user-facing Android version.
+The workflow at `.github/workflows/build-apk.yml` runs unit tests and builds the `assembleRelease` APK (R8 and resource shrinking are disabled for the current startup-compatibility diagnostic) on every push to `main` or `master`, and can also be run manually from **Actions → Build Release APK and refresh latest release → Run workflow**. Each successful run updates the mutable `latest` Git tag and **Latest build** GitHub Release with `app-release.apk`. CI signs it with the repository's persistent update key so later APKs can update it in place. The app checks that release through GitHub's public API and uses the embedded commit build ID to distinguish builds; this is independent of the user-facing Android version.
 
 Before the first workflow run, add these repository **Actions secrets**:
 

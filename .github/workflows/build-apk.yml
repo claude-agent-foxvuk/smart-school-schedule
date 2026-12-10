@@ -53,7 +53,7 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest
 
-      - name: Build optimized release APK
+      - name: Build release APK (minification disabled)
         env:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
@@ -73,7 +73,7 @@ jobs:
             Automatically rebuilt from commit `${{ github.sha }}`.
 
             App version remains `1.0`; the updater compares the embedded build ID with this release commit.
-            Download `app-release.apk`. It is the optimized release-variant APK signed with the repository's persistent update key.
+            Download `app-release.apk`. It is a release-variant diagnostic APK with R8/resource shrinking disabled, signed with the repository's persistent update key.
           files: app/build/outputs/apk/release/app-release.apk
           overwrite_files: true
           fail_on_unmatched_files: true
