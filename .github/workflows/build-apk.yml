@@ -1,4 +1,4 @@
-name: Build APK and refresh latest release
+name: Build native APK and refresh latest release
 
 on:
   push:
@@ -38,14 +38,6 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: smart-school-schedule-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 30
 
       - name: Move the mutable latest tag to this commit
         run: git push --force origin "${GITHUB_SHA}:refs/tags/latest"
