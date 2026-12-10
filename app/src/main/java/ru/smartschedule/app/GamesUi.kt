@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.matchParentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -659,7 +658,7 @@ private fun BlockBlastGame(onBack: () -> Unit) {
                 val previewPoint = dragPosition
                 val previewPiece = tray.getOrNull(dragPieceIndex)
                 if (previewPoint != null && previewPiece != null && previewPoint.y <= boardHeightPx) {
-                    Canvas(Modifier.matchParentSize()) {
+                    Canvas(Modifier.fillMaxWidth().height(318.dp)) {
                         val cell = min(size.width / BLAST_SIZE, boardHeightPx / BLAST_SIZE)
                         val left = (size.width - cell * BLAST_SIZE) / 2f
                         val top = (boardHeightPx - cell * BLAST_SIZE) / 2f
