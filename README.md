@@ -4,6 +4,7 @@ A native Android school timetable built with Kotlin, Jetpack Compose, and Materi
 
 ## Features
 
+- Material 3 Expressive visual system with a softly layered surface backdrop, asymmetric rounded cards, animated day-selector shapes, vivid status colors, and clear editor hierarchy.
 - Live countdown for the current lesson or break, with expressive animations, timer pulse, critical-time shake, gradient hero card, animated progress, and page transitions.
 - Fixed bell schedule, day tabs, lesson rooms, and gap-aware break lengths.
 - Starts with an empty timetable; no demo lessons are preloaded. The user fills and saves the regular weekly schedule.

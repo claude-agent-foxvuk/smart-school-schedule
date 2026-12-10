@@ -469,7 +469,15 @@ internal fun ScheduleRoot(
     BackHandler(enabled = screen == Screen.SETTINGS) { screen = Screen.HOME }
     BackHandler(enabled = !initialCheckComplete || requiredUpdate != null) { }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
+    Box(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(
+                MaterialTheme.colorScheme.surface,
+                MaterialTheme.colorScheme.background,
+                MaterialTheme.colorScheme.surfaceContainerLow
+            )))
+            .safeDrawingPadding()
+    ) {
         val currentData = data
         if (currentData == null) {
             val failure = loadError
@@ -821,14 +829,19 @@ private fun AppHeader(onSettings: () -> Unit, onExport: () -> Unit, onImport: ()
         modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(48.dp)) {
+        Surface(
+            shape = RoundedCornerShape(topStart = 19.dp, topEnd = 12.dp, bottomEnd = 19.dp, bottomStart = 12.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+            modifier = Modifier.size(48.dp)
+        ) {
             Box(contentAlignment = Alignment.Center) {
                 AppGlyphIcon(AppGlyph.TODAY, modifier = Modifier.size(27.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer, cutout = MaterialTheme.colorScheme.primaryContainer)
             }
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text("Расписание", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text(date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text("Расписание", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, letterSpacing = (-0.35).sp)
+            Text(date, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
         HeaderAction(AppGlyph.EXPORT, "Экспорт JSON", onExport)
         HeaderAction(AppGlyph.IMPORT, "Импорт JSON", onImport)
@@ -853,9 +866,16 @@ private fun HeaderAction(glyph: AppGlyph, description: String, onClick: () -> Un
 
 @Composable
 private fun SectionHeading(title: String, subtitle: String) {
-    Column {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+        Surface(
+            modifier = Modifier.size(width = 5.dp, height = 36.dp),
+            shape = RoundedCornerShape(topStart = 5.dp, topEnd = 2.dp, bottomEnd = 5.dp, bottomStart = 2.dp),
+            color = MaterialTheme.colorScheme.tertiary
+        ) {}
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -867,8 +887,14 @@ private fun DaySelector(selectedDay: Int, onSelect: (Int) -> Unit) {
         Timetable.dayShort.forEachIndexed { day, label ->
             val delta = if (current == 6) day + 1 else day - current
             val date = today.plusDays(delta.toLong())
+            val isSelected = selectedDay == day
+            val chipCorner by animateDpAsState(
+                targetValue = if (isSelected) 21.dp else 15.dp,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                label = "day-chip-corner-$day"
+            )
             FilterChip(
-                selected = selectedDay == day,
+                selected = isSelected,
                 onClick = { onSelect(day) },
                 label = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -876,7 +902,7 @@ private fun DaySelector(selectedDay: Int, onSelect: (Int) -> Unit) {
                         Text("%02d.%02d".format(Locale.US, date.dayOfMonth, date.monthValue), fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 12.dp, bottomEnd = 20.dp, bottomStart = 12.dp),
+                shape = RoundedCornerShape(topStart = chipCorner, topEnd = 12.dp, bottomEnd = chipCorner, bottomStart = 12.dp),
                 colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                     selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
@@ -1093,7 +1119,7 @@ private fun SemanticTag(label: String, container: Color, onContainer: Color) {
 @Composable
 private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    NavigationBar(containerColor = colors.surfaceContainer) {
+    NavigationBar(containerColor = colors.surfaceContainer, tonalElevation = 3.dp) {
         NavigationBarItem(
             selected = screen == Screen.HOME,
             onClick = { onNavigate(Screen.HOME) },
@@ -1173,7 +1199,17 @@ private fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             item(key = "schedule-intro") {
-                SectionHeading("Заполни неделю", "Пустой предмет означает, что урока нет")
+                Card(
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 18.dp, bottomEnd = 28.dp, bottomStart = 18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("ТВОЯ НЕДЕЛЯ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.35.sp, fontWeight = FontWeight.Bold)
+                        Text("Заполни расписание", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("Пустой предмет означает, что урока нет", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f))
+                    }
+                }
             }
             item(key = "day-picker") {
                 DaySelector(day, onSelect = { day = it; draft = effectiveDay(data, it) })
@@ -1193,7 +1229,21 @@ private fun SettingsScreen(
                 )
             }
             item(key = "editing-day-label") {
-                Text(Timetable.dayLong[day], style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                Surface(
+                    shape = RoundedCornerShape(topStart = 23.dp, topEnd = 14.dp, bottomEnd = 23.dp, bottomStart = 14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f))
+                ) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondary) {
+                            Text("${day + 1}", modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondary, fontWeight = FontWeight.Black)
+                        }
+                        Column {
+                            Text(Timetable.dayLong[day], style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                            Text("Редактирование дня", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.72f))
+                        }
+                    }
+                }
             }
             items(7, key = { "slot-$day-$it" }) { index ->
                 LessonEditorRow(index = index, value = draft[index], onChange = { updated ->
