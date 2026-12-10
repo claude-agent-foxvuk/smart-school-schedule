@@ -13,7 +13,7 @@ A native Android school timetable built with Kotlin, Jetpack Compose, and Materi
 - Schedule snapshots are persisted through one serialized, latest-state-wins writer; load and write failures are reported instead of silently resetting data.
 - System light/dark theme, safe status/navigation-bar insets, and adaptive neon-violet clock launcher icon.
 - Settings data and JSON backup serialization run off the main thread; the editor uses a lazy list.
-- The live timer is isolated to its own card, lesson highlighting updates at a lower cadence, and no perpetual animation runs while idle.
+- The live timer is isolated to its own card; spring progress and page transitions are retained, while idle screens do not run a continuous pulse.
 
 **Migration from the old WebView build:** its browser storage is separate from native app storage. Before replacing/uninstalling the old APK, export a JSON backup there; the native app accepts the existing `smart-school-schedule` backup format and can import that file.
 
@@ -21,7 +21,7 @@ A native Android school timetable built with Kotlin, Jetpack Compose, and Materi
 
 The workflow at `.github/workflows/build-apk.yml` runs the local unit tests and builds the APK on every push to `main` or `master`, and can also be run manually from **Actions → Build native APK and refresh latest release → Run workflow**.
 
-Each successful build updates the same mutable `latest` Git tag and the same **Latest build** release. The release contains `app-debug.apk` as a direct downloadable APK asset—there is no Actions artifact ZIP to extract. Old release assets with the same filename are replaced. The APK is debug-signed for sideloading, not for Google Play. Because each hosted runner has its own debug key, installing a new build may require uninstalling the previous debug build first.
+Each successful build updates the same mutable `latest` Git tag and the same **Latest build** release. The release contains `app-release.apk` as a direct downloadable, R8-optimized release-variant APK—there is no Actions artifact ZIP to extract. It is signed with the runner's debug key for sideloading, not for Google Play. Because hosted runners may use different debug keys, installing an update may require uninstalling the previous build first.
 
 The workflow needs `contents: write` permission, already declared in YAML. If repository policy blocks it, enable **Settings → Actions → General → Workflow permissions → Read and write permissions**.
 

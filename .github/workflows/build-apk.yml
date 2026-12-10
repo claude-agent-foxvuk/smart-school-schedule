@@ -39,8 +39,8 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest
 
-      - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+      - name: Build optimized release APK
+        run: ./gradlew --no-daemon assembleRelease
 
       - name: Move the mutable latest tag to this commit
         run: git push --force origin "${GITHUB_SHA}:refs/tags/latest"
@@ -54,8 +54,13 @@ jobs:
           body: |
             Automatically rebuilt from commit `${{ github.sha }}`.
 
-            Download `app-debug.apk` below. This is a debug-signed APK for personal testing/sideloading, not a Play Store release.
-          files: app/build/outputs/apk/debug/app-debug.apk
+            Download `app-release.apk` below. This is an optimized release-variant APK signed with the runner debug key for sideloading, not a Play Store release.
+          files: app/build/outputs/apk/release/app-release.apk
           overwrite_files: true
           fail_on_unmatched_files: true
           make_latest: true
+
+      - name: Remove superseded debug APK asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release delete-asset latest app-debug.apk --yes || true
