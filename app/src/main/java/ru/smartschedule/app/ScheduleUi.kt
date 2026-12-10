@@ -1,17 +1,10 @@
 package ru.smartschedule.app
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -73,13 +66,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -117,6 +108,11 @@ private data class HeroState(
     val durationMinutes: Int = 0
 )
 private data class HeroPalette(val container: Color, val onContainer: Color, val accent: Color)
+
+private val HeroDateFormatter = DateTimeFormatter.ofPattern("d MMMM", Locale("ru"))
+private val HeaderDateFormatter = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("ru"))
+
+private fun twoDigits(value: Int): String = if (value < 10) "0$value" else value.toString()
 
 @Composable
 internal fun ScheduleTheme(content: @Composable () -> Unit) {
@@ -206,7 +202,7 @@ private fun computeHero(data: ScheduleData, nowMillis: Long): HeroState {
     val next = lessons.firstOrNull { it.slot.start > minute }
     fun timer(target: Int): String {
         val seconds = ceil((target - minute) * 60.0).toInt().coerceAtLeast(0)
-        return "%02d:%02d".format(Locale.US, seconds / 60, seconds % 60)
+        return "${twoDigits(seconds / 60)}:${twoDigits(seconds % 60)}"
     }
 
     if (active != null) {
@@ -339,40 +335,29 @@ internal fun ScheduleRoot(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
+        } else if (screen == Screen.HOME) {
+            val schedule = remember(currentData, selectedDay) { scheduledLessons(currentData, selectedDay) }
+            HomeScreen(
+                data = currentData,
+                lessons = schedule,
+                selectedDay = selectedDay,
+                onSelectDay = { selectedDay = it },
+                onSettings = { screen = Screen.SETTINGS; selectedDay = currentDayIndex().coerceIn(0, 5) },
+                onExport = { exportSchedule(currentData) },
+                onImport = onImport,
+                onNavigate = { if (it == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5); screen = it }
+            )
         } else {
-            AnimatedContent(
-                targetState = screen,
-                transitionSpec = {
-                    (slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it / 7 } + fadeIn()) togetherWith
-                        (slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it / 7 } + fadeOut())
-                },
-                label = "main-settings-navigation"
-            ) { target ->
-                if (target == Screen.HOME) {
-                    val schedule = remember(currentData, selectedDay) { scheduledLessons(currentData, selectedDay) }
-                    HomeScreen(
-                        data = currentData,
-                        lessons = schedule,
-                        selectedDay = selectedDay,
-                        onSelectDay = { selectedDay = it },
-                        onSettings = { screen = Screen.SETTINGS; selectedDay = currentDayIndex().coerceIn(0, 5) },
-                        onExport = { exportSchedule(currentData) },
-                        onImport = onImport,
-                        onNavigate = { if (it == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5); screen = it }
-                    )
-                } else {
-                    SettingsScreen(
-                        data = currentData,
-                        initialDay = selectedDay,
-                        onBack = { screen = Screen.HOME },
-                        onNavigate = { if (it == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5); screen = it },
-                        onExport = { exportSchedule(currentData) },
-                        onImport = onImport,
-                        onSave = { persist(it) },
-                        onMessage = ::announce
-                    )
-                }
-            }
+            SettingsScreen(
+                data = currentData,
+                initialDay = selectedDay,
+                onBack = { screen = Screen.HOME },
+                onNavigate = { if (it == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5); screen = it },
+                onExport = { exportSchedule(currentData) },
+                onImport = onImport,
+                onSave = { persist(it) },
+                onMessage = ::announce
+            )
         }
         SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 8.dp))
     }
@@ -532,7 +517,7 @@ private fun AppGlyphIcon(
 
 @Composable
 private fun AppHeader(onSettings: () -> Unit, onExport: () -> Unit, onImport: () -> Unit) {
-    val date = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("ru")))
+    val date = LocalDate.now().format(HeaderDateFormatter)
         .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("ru")) else it.toString() }
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
@@ -606,15 +591,14 @@ private fun DaySelector(selectedDay: Int, onSelect: (Int) -> Unit) {
 @Composable
 private fun HeroCard(state: HeroState) {
     val scheme = MaterialTheme.colorScheme
+    val todayLabel = remember(LocalDate.now()) { LocalDate.now().format(HeroDateFormatter) }
     val palette = paletteFor(state.mood, scheme)
     val isUrgent = state.mood == Mood.ALARM || state.mood == Mood.CRITICAL
     val container by animateColorAsState(palette.container, spring(stiffness = Spring.StiffnessLow), label = "expressive-hero-color")
     val corner by animateDpAsState(if (isUrgent) 38.dp else 28.dp, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow), label = "expressive-hero-shape")
     val shape = RoundedCornerShape(topStart = corner, topEnd = 22.dp, bottomEnd = corner, bottomStart = 22.dp)
-    val shouldPulse = state.mood == Mood.FREEDOM || isUrgent
-    val scale by animateFloatAsState(if (shouldPulse) 1.025f else 1f, spring(dampingRatio = 0.65f), label = "countdown-scale")
     var showElapsed by remember { mutableStateOf(false) }
-    val progress by animateFloatAsState(state.progress, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow), label = "lesson-progress")
+    val progress = state.progress.coerceIn(0f, 1f)
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -624,17 +608,16 @@ private fun HeroCard(state: HeroState) {
         border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.24f)),
         shadowElevation = 3.dp
     ) {
-        Box(Modifier.background(Brush.linearGradient(listOf(container, palette.accent.copy(alpha = 0.14f), container)))) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("СЕЙЧАС", style = MaterialTheme.typography.labelLarge, color = palette.onContainer.copy(alpha = 0.74f), letterSpacing = 1.4.sp)
-                    Text(LocalDate.now().format(DateTimeFormatter.ofPattern("d MMMM", Locale("ru"))), style = MaterialTheme.typography.labelMedium, color = palette.onContainer.copy(alpha = 0.72f))
+                    Text(todayLabel, style = MaterialTheme.typography.labelMedium, color = palette.onContainer.copy(alpha = 0.72f))
                 }
                 Text(state.title, style = MaterialTheme.typography.headlineMedium, color = palette.onContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (state.detail.isNotBlank()) Text(state.detail, style = MaterialTheme.typography.titleMedium, color = palette.onContainer.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 state.current?.takeIf { state.mood != Mood.DONE }?.let { RoomBadge("ТВОЙ КАБИНЕТ", it.lesson.room.ifBlank { "—" }, palette) }
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(state.timer, modifier = Modifier.graphicsLayer(scaleX = scale, scaleY = scale), style = MaterialTheme.typography.displayLarge, color = palette.accent, fontWeight = FontWeight.Black)
+                    Text(state.timer, style = MaterialTheme.typography.displayLarge, color = palette.accent, fontWeight = FontWeight.Black)
                     Text(state.timerCaption, style = MaterialTheme.typography.labelLarge, color = palette.onContainer.copy(alpha = 0.78f))
                     if (state.durationMinutes > 0) {
                         Row(
@@ -648,7 +631,7 @@ private fun HeroCard(state: HeroState) {
                             Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = palette.onContainer)
                         }
                         LinearProgressIndicator(
-                            progress = { progress.coerceIn(0f, 1f) },
+                            progress = { progress },
                             modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
                             color = palette.accent,
                             trackColor = palette.onContainer.copy(alpha = 0.15f)
@@ -657,7 +640,6 @@ private fun HeroCard(state: HeroState) {
                 }
                 state.warning?.let { WarningBadge(it, palette) }
                 NextCard(state, palette)
-            }
         }
     }
 }

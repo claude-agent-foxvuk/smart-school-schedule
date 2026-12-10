@@ -4,7 +4,7 @@ A native Android school timetable built with Kotlin, Jetpack Compose, and Materi
 
 ## Features
 
-- Live countdown for the current lesson or break, with animated progress and urgency colors.
+- Live countdown for the current lesson or break, with a lightweight progress indicator and urgency colors.
 - Fixed bell schedule, day tabs, lesson rooms, and gap-aware break lengths.
 - Starts with an empty timetable; no demo lessons are preloaded. The user fills and saves the regular weekly schedule.
 - Persistent weekly base timetable plus temporary current-week changes that reset automatically when the ISO week changes.
