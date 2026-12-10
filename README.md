@@ -8,8 +8,9 @@ A native Android school timetable built with Kotlin, Jetpack Compose, and Materi
 - Fixed bell schedule, day tabs, lesson rooms, and gap-aware break lengths.
 - Starts with an empty timetable; no demo lessons are preloaded. The user fills and saves the regular weekly schedule.
 - Persistent weekly base timetable plus temporary current-week changes that reset automatically when the ISO week changes.
-- An optional built-in timetable preset (neutral ID `preset-7e3a9c`) and user-created reusable presets.
-- JSON import/export through Android's system document picker; data is stored locally with SharedPreferences.
+- An optional built-in timetable template and user-created reusable presets.
+- JSON import/export through Android's system document picker. Imports are validated and require confirmation before replacing local data.
+- Schedule snapshots are persisted through one serialized, latest-state-wins writer; load and write failures are reported instead of silently resetting data.
 - System light/dark theme, safe status/navigation-bar insets, and adaptive neon-violet clock launcher icon.
 - Settings data and JSON backup serialization run off the main thread; the editor uses a lazy list.
 - The live timer is isolated to its own card, lesson highlighting updates at a lower cadence, and no perpetual animation runs while idle.
@@ -18,7 +19,7 @@ A native Android school timetable built with Kotlin, Jetpack Compose, and Materi
 
 ## GitHub Actions APK release
 
-The workflow at `.github/workflows/build-apk.yml` builds the APK on every push to `main` or `master`, and can also be run manually from **Actions → Build native APK and refresh latest release → Run workflow**.
+The workflow at `.github/workflows/build-apk.yml` runs the local unit tests and builds the APK on every push to `main` or `master`, and can also be run manually from **Actions → Build native APK and refresh latest release → Run workflow**.
 
 Each successful build updates the same mutable `latest` Git tag and the same **Latest build** release. The release contains `app-debug.apk` as a direct downloadable APK asset—there is no Actions artifact ZIP to extract. Old release assets with the same filename are replaced. The APK is debug-signed for sideloading, not for Google Play. Because each hosted runner has its own debug key, installing a new build may require uninstalling the previous debug build first.
 

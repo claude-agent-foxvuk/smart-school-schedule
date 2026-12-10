@@ -6,6 +6,12 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.temporal.WeekFields
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 
 internal data class Lesson(val subject: String = "", val room: String = "")
 
@@ -21,6 +27,34 @@ internal data class ScheduleData(
     val overrides: Map<Int, Map<Int, Lesson?>>,
     val savedPresets: List<SchedulePreset>
 )
+
+/** One writer persists snapshots in order; pending snapshots are coalesced to the latest state. */
+internal class ScheduleWriteQueue(
+    scope: CoroutineScope,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val writer: suspend (ScheduleData) -> Unit,
+    private val onError: (Exception) -> Unit = {}
+) {
+    private val pending = Channel<ScheduleData>(Channel.CONFLATED)
+
+    init {
+        scope.launch(dispatcher) {
+            for (snapshot in pending) {
+                try {
+                    writer(snapshot)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    onError(error)
+                }
+            }
+        }
+    }
+
+    fun submit(snapshot: ScheduleData) {
+        check(pending.trySend(snapshot).isSuccess) { "Schedule writer is closed" }
+    }
+}
 
 internal data class BellSlot(val start: Int, val end: Int) {
     val startText: String get() = minuteLabel(start)
@@ -54,7 +88,7 @@ internal object Timetable {
     val builtInPresets = listOf(
         SchedulePreset(
             id = "preset-7e3a9c",
-            name = "preset-7e3a9c",
+            name = "Готовый шаблон",
             schedule = presetRows.map { row -> row.map { Lesson(it.first, it.second) } }
         )
     )
@@ -83,21 +117,27 @@ internal object ScheduleCodec {
     fun load(context: Context): ScheduleData {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(DATA_KEY, null)
             ?: return emptyData()
-        return try {
-            val parsed = decode(JSONObject(raw), allowMissingFormat = true)
-            val current = currentWeekId()
-            if (parsed.overrideWeekId == current) parsed
-            else parsed.copy(overrideWeekId = current, overrides = emptyMap())
-        } catch (_: Exception) {
-            emptyData()
-        }
+        val parsed = decode(JSONObject(raw), allowMissingFormat = true)
+        val current = currentWeekId()
+        return if (parsed.overrideWeekId == current) parsed
+        else parsed.copy(overrideWeekId = current, overrides = emptyMap())
     }
 
+    /** Called only by the serialized IO writer. commit() makes each queued write durable before the next. */
     fun save(context: Context, data: ScheduleData) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(DATA_KEY, encode(data))
-            .apply()
+            .commit()
+        check(saved) { "Не удалось записать расписание в память устройства" }
+    }
+
+    fun clear(context: Context) {
+        val cleared = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .remove(DATA_KEY)
+            .commit()
+        check(cleared) { "Не удалось очистить повреждённое расписание" }
     }
 
     fun encode(data: ScheduleData): String = JSONObject()

@@ -284,16 +284,44 @@ internal fun ScheduleRoot(
 ) {
     val context = LocalContext.current.applicationContext
     var data by remember { mutableStateOf<ScheduleData?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var loadAttempt by remember { mutableIntStateOf(0) }
+    var showImportPrompt by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<ScheduleData?>(null) }
     var screen by remember { mutableStateOf(Screen.HOME) }
     var selectedDay by remember { mutableIntStateOf(currentDayIndex().coerceIn(0, 5)) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val writeQueue = remember(context, scope) {
+        ScheduleWriteQueue(
+            scope = scope,
+            writer = { snapshot -> ScheduleCodec.save(context, snapshot) },
+            onError = { error ->
+                scope.launch { snackbar.showSnackbar("Не удалось сохранить расписание: ${error.message ?: "ошибка записи"}") }
+            }
+        )
+    }
 
     fun persist(next: ScheduleData) {
         data = next
-        scope.launch(Dispatchers.IO) { ScheduleCodec.save(context, next) }
+        writeQueue.submit(next)
     }
     fun announce(message: String) { scope.launch { snackbar.showSnackbar(message) } }
+    fun requestImport() { showImportPrompt = true }
+    fun startFreshSchedule() {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { ScheduleCodec.clear(context) }
+                val fresh = ScheduleCodec.emptyData()
+                data = fresh
+                loadError = null
+                writeQueue.submit(fresh)
+                snackbar.showSnackbar("Создано пустое расписание")
+            } catch (error: Exception) {
+                loadError = error.message ?: "Не удалось создать пустое расписание"
+            }
+        }
+    }
     fun exportSchedule(schedule: ScheduleData) {
         scope.launch {
             val json = withContext(Dispatchers.IO) { ScheduleCodec.encode(schedule) }
@@ -301,8 +329,14 @@ internal fun ScheduleRoot(
         }
     }
 
-    LaunchedEffect(context) {
-        data = withContext(Dispatchers.IO) { ScheduleCodec.load(context) }
+    LaunchedEffect(context, loadAttempt) {
+        data = null
+        loadError = null
+        try {
+            data = withContext(Dispatchers.IO) { ScheduleCodec.load(context) }
+        } catch (error: Exception) {
+            loadError = error.message ?: "Не удалось прочитать сохранённое расписание"
+        }
     }
     LaunchedEffect(Unit) {
         while (true) {
@@ -318,9 +352,7 @@ internal fun ScheduleRoot(
     LaunchedEffect(importedBackupJson) {
         val payload = importedBackupJson ?: return@LaunchedEffect
         try {
-            val restored = withContext(Dispatchers.IO) { ScheduleCodec.decodeBackup(payload) }
-            persist(restored)
-            snackbar.showSnackbar("Резервная копия импортирована")
+            pendingImport = withContext(Dispatchers.IO) { ScheduleCodec.decodeBackup(payload) }
         } catch (error: Exception) {
             snackbar.showSnackbar(error.message ?: "Не удалось импортировать файл")
         } finally {
@@ -332,8 +364,17 @@ internal fun ScheduleRoot(
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         val currentData = data
         if (currentData == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            val failure = loadError
+            if (failure == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                }
+            } else {
+                ScheduleLoadErrorScreen(
+                    message = failure,
+                    onRetry = { loadAttempt++ },
+                    onStartFresh = ::startFreshSchedule
+                )
             }
         } else if (screen == Screen.HOME) {
             val schedule = remember(currentData, selectedDay) { scheduledLessons(currentData, selectedDay) }
@@ -344,7 +385,7 @@ internal fun ScheduleRoot(
                 onSelectDay = { selectedDay = it },
                 onSettings = { screen = Screen.SETTINGS; selectedDay = currentDayIndex().coerceIn(0, 5) },
                 onExport = { exportSchedule(currentData) },
-                onImport = onImport,
+                onImport = ::requestImport,
                 onNavigate = { if (it == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5); screen = it }
             )
         } else {
@@ -354,12 +395,90 @@ internal fun ScheduleRoot(
                 onBack = { screen = Screen.HOME },
                 onNavigate = { if (it == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5); screen = it },
                 onExport = { exportSchedule(currentData) },
-                onImport = onImport,
+                onImport = ::requestImport,
                 onSave = { persist(it) },
                 onMessage = ::announce
             )
         }
+        if (showImportPrompt) {
+            AlertDialog(
+                onDismissRequest = { showImportPrompt = false },
+                title = { Text("Импорт резервной копии?", color = MaterialTheme.colorScheme.onSurface) },
+                text = {
+                    Text(
+                        "Выбери JSON-файл. Сначала мы его проверим; текущее расписание не изменится без отдельного подтверждения.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { showImportPrompt = false; onImport() }) {
+                        Text("Выбрать файл", color = MaterialTheme.colorScheme.primary)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showImportPrompt = false }) {
+                        Text("Отмена", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            )
+        }
+        pendingImport?.let { candidate ->
+            AlertDialog(
+                onDismissRequest = { pendingImport = null },
+                title = { Text("Заменить сохранённое расписание?", color = MaterialTheme.colorScheme.onSurface) },
+                text = {
+                    Text(
+                        "Импорт заменит обычное расписание, изменения текущей недели и сохранённые пресеты. Это действие нельзя отменить.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingImport = null
+                        persist(candidate)
+                        announce("Резервная копия импортирована")
+                    }) {
+                        Text("Заменить", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingImport = null }) {
+                        Text("Не импортировать", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            )
+        }
         SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 8.dp))
+    }
+}
+
+@Composable
+private fun ScheduleLoadErrorScreen(message: String, onRetry: () -> Unit, onStartFresh: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Card(
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 28.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Не удалось загрузить расписание", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onErrorContainer)
+                Text(
+                    "Сохранённые данные не удалены. Подробности: $message",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onRetry, modifier = Modifier.weight(1f)) {
+                        Text("Повторить", color = MaterialTheme.colorScheme.onErrorContainer)
+                    }
+                    Button(onClick = onStartFresh, modifier = Modifier.weight(1f)) {
+                        Text("Начать заново", color = MaterialTheme.colorScheme.onPrimary)
+                    }
+                }
+            }
+        }
     }
 }
 
