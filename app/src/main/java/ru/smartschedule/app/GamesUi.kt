@@ -1,0 +1,600 @@
+package ru.smartschedule.app
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlin.math.floor
+import kotlin.math.min
+import kotlin.random.Random
+
+private enum class ArcadeGame(
+    val title: String,
+    val subtitle: String,
+    val accent: Color,
+    val description: String
+) {
+    SNAKE("Змейка", "Собирай точки и не врежься в себя", Color(0xFF43A875), "Аркада · управление стрелками"),
+    TETRIS("Тетрис", "Собирай линии из падающих фигур", Color(0xFF7972DB), "Головоломка · поворот фигур"),
+    BLOCK_BLAST("Блок-бласт", "Заполняй ряды и столбцы блоками", Color(0xFFE58B59), "Пазл · ход за ходом")
+}
+
+@Composable
+internal fun GamesScreen(modifier: Modifier = Modifier) {
+    var activeGame by remember { mutableStateOf<ArcadeGame?>(null) }
+    AnimatedContent(
+        targetState = activeGame,
+        modifier = modifier,
+        transitionSpec = {
+            (slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it / 6 } + fadeIn()) togetherWith
+                (slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it / 6 } + fadeOut())
+        },
+        label = "arcade-catalog-navigation"
+    ) { game ->
+        if (game == null) GameCatalog(onPlay = { activeGame = it })
+        else GameSession(game = game, onBack = { activeGame = null })
+    }
+}
+
+@Composable
+private fun GameCatalog(onPlay: (ArcadeGame) -> Unit) {
+    Column(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.surfaceContainerLow)))
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 17.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(15.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("ИГРОВАЯ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                Text("Игры", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
+                Text("3 игры", modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.Bold)
+            }
+        }
+        Text("Небольшая перемена — время сыграть партию", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ArcadeGame.entries.forEachIndexed { index, game ->
+            val corner by animateDpAsState(
+                targetValue = if (index % 2 == 0) 27.dp else 20.dp,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                label = "game-card-shape-${game.name}"
+            )
+            Surface(
+                onClick = { onPlay(game) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(topStart = corner, topEnd = 17.dp, bottomEnd = corner, bottomStart = 17.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = androidx.compose.foundation.BorderStroke(1.dp, game.accent.copy(alpha = 0.26f)),
+                shadowElevation = 1.dp
+            ) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                    GameArtwork(game, Modifier.size(76.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(game.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                        Text(game.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(game.description, style = MaterialTheme.typography.labelSmall, color = game.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text("▶", style = MaterialTheme.typography.titleMedium, color = game.accent, fontWeight = FontWeight.Black)
+                }
+            }
+        }
+        Surface(color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f), shape = RoundedCornerShape(18.dp)) {
+            Text("Все игры работают без интернета и не меняют расписание.", modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+    }
+}
+
+@Composable
+private fun GameArtwork(game: ArcadeGame, modifier: Modifier = Modifier) {
+    Canvas(modifier.clip(RoundedCornerShape(22.dp)).background(game.accent.copy(alpha = 0.13f))) {
+        val unit = size.minDimension / 7f
+        when (game) {
+            ArcadeGame.SNAKE -> {
+                val points = listOf(1 to 4, 2 to 4, 3 to 4, 3 to 3, 4 to 3)
+                points.forEachIndexed { index, (x, y) ->
+                    drawRoundRect(
+                        color = game.accent,
+                        topLeft = Offset(x * unit, y * unit),
+                        size = Size(unit * 0.88f, unit * 0.88f),
+                        cornerRadius = CornerRadius(unit * 0.26f)
+                    )
+                    if (index == points.lastIndex) drawCircle(Color.White, unit * 0.08f, Offset(x * unit + unit * 0.62f, y * unit + unit * 0.25f))
+                }
+                drawCircle(Color(0xFFFF826F), unit * 0.42f, Offset(5.35f * unit, 1.6f * unit))
+            }
+            ArcadeGame.TETRIS -> {
+                val colors = listOf(Color(0xFF70D6F2), game.accent, Color(0xFFFFC45C), Color(0xFFE96A9A))
+                val cells = listOf(1 to 1, 2 to 1, 3 to 1, 3 to 2, 3 to 3, 4 to 3, 5 to 3)
+                cells.forEachIndexed { index, (x, y) ->
+                    drawRoundRect(colors[index % colors.size], Offset(x * unit, y * unit), Size(unit * 0.9f, unit * 0.9f), CornerRadius(unit * 0.18f))
+                }
+            }
+            ArcadeGame.BLOCK_BLAST -> {
+                val cells = listOf(1 to 1, 2 to 1, 3 to 1, 1 to 2, 2 to 2, 3 to 2, 2 to 3, 4 to 4, 5 to 4, 4 to 5)
+                cells.forEachIndexed { index, (x, y) ->
+                    drawRoundRect(if (index % 3 == 0) game.accent else game.accent.copy(alpha = 0.72f), Offset(x * unit, y * unit), Size(unit * 0.86f, unit * 0.86f), CornerRadius(unit * 0.2f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameSession(game: ArcadeGame, onBack: () -> Unit) {
+    when (game) {
+        ArcadeGame.SNAKE -> SnakeGame(onBack)
+        ArcadeGame.TETRIS -> TetrisGame(onBack)
+        ArcadeGame.BLOCK_BLAST -> BlockBlastGame(onBack)
+    }
+}
+
+@Composable
+private fun GameSessionColumn(game: ArcadeGame, score: Int, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.surfaceContainerLow)))
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Surface(onClick = onBack, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.size(44.dp)) {
+                Box(contentAlignment = Alignment.Center) { Text("‹", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary) }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(game.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                Text(game.description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            ScoreBadge(score)
+        }
+        content()
+    }
+}
+
+@Composable
+private fun ScoreBadge(score: Int) {
+    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("ОЧКИ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.72f), fontSize = 9.sp)
+            Text(score.toString(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.Black)
+        }
+    }
+}
+
+@Composable
+private fun GameBoardFrame(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 18.dp, bottomEnd = 28.dp, bottomStart = 18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f))
+    ) {
+        Box(Modifier.fillMaxWidth().padding(9.dp)) { content() }
+    }
+}
+
+private const val SNAKE_COLS = 12
+private const val SNAKE_ROWS = 16
+private enum class SnakeDirection(val dx: Int, val dy: Int) { UP(0, -1), RIGHT(1, 0), DOWN(0, 1), LEFT(-1, 0) }
+
+@Composable
+private fun SnakeGame(onBack: () -> Unit) {
+    var reset by remember { mutableIntStateOf(0) }
+    var snake by remember { mutableStateOf(listOf(7 * SNAKE_COLS + 5, 7 * SNAKE_COLS + 4, 7 * SNAKE_COLS + 3)) }
+    var food by remember { mutableIntStateOf(3 * SNAKE_COLS + 8) }
+    var direction by remember { mutableStateOf(SnakeDirection.RIGHT) }
+    var score by remember { mutableIntStateOf(0) }
+    var gameOver by remember { mutableStateOf(false) }
+
+    LaunchedEffect(reset) {
+        snake = listOf(7 * SNAKE_COLS + 5, 7 * SNAKE_COLS + 4, 7 * SNAKE_COLS + 3)
+        food = 3 * SNAKE_COLS + 8
+        direction = SnakeDirection.RIGHT
+        score = 0
+        gameOver = false
+        while (true) {
+            delay(175)
+            if (!gameOver) {
+                val head = snake.first()
+                val x = head % SNAKE_COLS + direction.dx
+                val y = head / SNAKE_COLS + direction.dy
+                val next = y * SNAKE_COLS + x
+                val eating = next == food
+                val body = if (eating) snake else snake.dropLast(1)
+                if (x !in 0 until SNAKE_COLS || y !in 0 until SNAKE_ROWS || next in body) {
+                    gameOver = true
+                } else {
+                    snake = listOf(next) + body
+                    if (eating) {
+                        score += 10
+                        if (snake.size == SNAKE_COLS * SNAKE_ROWS) gameOver = true
+                        else {
+                            var candidate = Random.nextInt(SNAKE_COLS * SNAKE_ROWS)
+                            while (candidate in snake) candidate = Random.nextInt(SNAKE_COLS * SNAKE_ROWS)
+                            food = candidate
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val boardColors = MaterialTheme.colorScheme
+    fun turn(next: SnakeDirection) {
+        val reverse = (direction == SnakeDirection.UP && next == SnakeDirection.DOWN) ||
+            (direction == SnakeDirection.DOWN && next == SnakeDirection.UP) ||
+            (direction == SnakeDirection.LEFT && next == SnakeDirection.RIGHT) ||
+            (direction == SnakeDirection.RIGHT && next == SnakeDirection.LEFT)
+        if (!reverse) direction = next
+    }
+
+    GameSessionColumn(ArcadeGame.SNAKE, score, onBack) {
+        GameBoardFrame {
+            Box(Modifier.fillMaxWidth().height(326.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val cell = min(size.width / SNAKE_COLS, size.height / SNAKE_ROWS)
+                    val left = (size.width - cell * SNAKE_COLS) / 2f
+                    val top = (size.height - cell * SNAKE_ROWS) / 2f
+                    for (y in 0 until SNAKE_ROWS) for (x in 0 until SNAKE_COLS) {
+                        val inset = cell * 0.06f
+                        drawRoundRect(boardColors.outlineVariant.copy(alpha = 0.14f), Offset(left + x * cell + inset, top + y * cell + inset), Size(cell - inset * 2, cell - inset * 2), CornerRadius(cell * 0.18f))
+                    }
+                    val fruitInset = cell * 0.17f
+                    drawRoundRect(Color(0xFFFF826F), Offset(left + (food % SNAKE_COLS) * cell + fruitInset, top + (food / SNAKE_COLS) * cell + fruitInset), Size(cell - fruitInset * 2, cell - fruitInset * 2), CornerRadius(cell * 0.4f))
+                    snake.forEachIndexed { index, point ->
+                        val inset = cell * 0.09f
+                        val color = if (index == 0) Color(0xFF58D58E) else Color(0xFF43A875).copy(alpha = 1f - (index.coerceAtMost(12) * 0.018f))
+                        drawRoundRect(color, Offset(left + (point % SNAKE_COLS) * cell + inset, top + (point / SNAKE_COLS) * cell + inset), Size(cell - inset * 2, cell - inset * 2), CornerRadius(cell * 0.3f))
+                    }
+                }
+            }
+        }
+        if (gameOver) Text("Игра окончена · результат $score", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { DirectionButton("↑") { turn(SnakeDirection.UP) } }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            DirectionButton("←") { turn(SnakeDirection.LEFT) }
+            Spacer(Modifier.width(58.dp))
+            DirectionButton("→") { turn(SnakeDirection.RIGHT) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { DirectionButton("↓") { turn(SnakeDirection.DOWN) } }
+        FilledTonalButton(onClick = { reset++ }, modifier = Modifier.fillMaxWidth()) { Text(if (gameOver) "Играть ещё" else "Начать заново") }
+    }
+}
+
+@Composable
+private fun DirectionButton(label: String, onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick, modifier = Modifier.size(54.dp), shape = RoundedCornerShape(18.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+        Text(label, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+    }
+}
+
+private data class FallingPiece(val id: Int, val cells: List<Pair<Int, Int>>)
+private val TETRIS_SHAPES = listOf(
+    listOf(0 to 0, 1 to 0, 2 to 0, 3 to 0),
+    listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1),
+    listOf(1 to 0, 0 to 1, 1 to 1, 2 to 1),
+    listOf(1 to 0, 2 to 0, 0 to 1, 1 to 1),
+    listOf(0 to 0, 1 to 0, 1 to 1, 2 to 1),
+    listOf(0 to 0, 0 to 1, 1 to 1, 2 to 1),
+    listOf(2 to 0, 0 to 1, 1 to 1, 2 to 1)
+)
+private const val TETRIS_COLS = 10
+private const val TETRIS_ROWS = 18
+
+private fun rotatePiece(cells: List<Pair<Int, Int>>): List<Pair<Int, Int>> {
+    val rotated = cells.map { (x, y) -> y to -x }
+    val minX = rotated.minOf { it.first }
+    val minY = rotated.minOf { it.second }
+    return rotated.map { (x, y) -> (x - minX) to (y - minY) }
+}
+
+private fun canPlacePiece(board: List<List<Int>>, piece: FallingPiece, x: Int, y: Int): Boolean = piece.cells.all { (dx, dy) ->
+    val px = x + dx
+    val py = y + dy
+    px in 0 until TETRIS_COLS && py < TETRIS_ROWS && (py < 0 || board[py][px] == 0)
+}
+
+private fun nextFallingPiece(): FallingPiece {
+    val id = Random.nextInt(TETRIS_SHAPES.size) + 1
+    return FallingPiece(id, TETRIS_SHAPES[id - 1])
+}
+
+private fun tetrisColor(id: Int): Color = when (id) {
+    1 -> Color(0xFF66D8ED)
+    2 -> Color(0xFFF5D15B)
+    3 -> Color(0xFFB178E6)
+    4 -> Color(0xFF62CE9A)
+    5 -> Color(0xFFE87878)
+    6 -> Color(0xFF718DE8)
+    else -> Color(0xFFEC9B54)
+}
+
+@Composable
+private fun TetrisGame(onBack: () -> Unit) {
+    var reset by remember { mutableIntStateOf(0) }
+    var board by remember { mutableStateOf(List(TETRIS_ROWS) { List(TETRIS_COLS) { 0 } }) }
+    var piece by remember { mutableStateOf(nextFallingPiece()) }
+    var x by remember { mutableIntStateOf(3) }
+    var y by remember { mutableIntStateOf(0) }
+    var score by remember { mutableIntStateOf(0) }
+    var gameOver by remember { mutableStateOf(false) }
+
+    val boardColors = MaterialTheme.colorScheme
+
+    fun lockPiece() {
+        val locked = board.map { it.toMutableList() }
+        piece.cells.forEach { (dx, dy) ->
+            val px = x + dx
+            val py = y + dy
+            if (py in 0 until TETRIS_ROWS && px in 0 until TETRIS_COLS) locked[py][px] = piece.id
+        }
+        val cleared = locked.count { row -> row.all { it != 0 } }
+        val remaining = locked.filterNot { row -> row.all { it != 0 } }
+        board = List(cleared) { List(TETRIS_COLS) { 0 } } + remaining
+        score += when (cleared) { 1 -> 100; 2 -> 300; 3 -> 500; 4 -> 800; else -> 10 }
+        piece = nextFallingPiece()
+        x = 3
+        y = 0
+        if (!canPlacePiece(board, piece, x, y)) gameOver = true
+    }
+
+    LaunchedEffect(reset) {
+        board = List(TETRIS_ROWS) { List(TETRIS_COLS) { 0 } }
+        piece = nextFallingPiece()
+        x = 3
+        y = 0
+        score = 0
+        gameOver = false
+        while (true) {
+            delay(520)
+            if (!gameOver) {
+                if (canPlacePiece(board, piece, x, y + 1)) y++ else lockPiece()
+            }
+        }
+    }
+
+    fun move(dx: Int) { if (!gameOver && canPlacePiece(board, piece, x + dx, y)) x += dx }
+    fun rotate() {
+        val turned = piece.copy(cells = rotatePiece(piece.cells))
+        if (!gameOver && canPlacePiece(board, turned, x, y)) piece = turned
+    }
+    fun hardDrop() {
+        if (gameOver) return
+        var dropped = 0
+        while (canPlacePiece(board, piece, x, y + 1)) { y++; dropped++ }
+        score += dropped * 2
+        lockPiece()
+    }
+
+    GameSessionColumn(ArcadeGame.TETRIS, score, onBack) {
+        GameBoardFrame {
+            Canvas(Modifier.fillMaxWidth().height(350.dp).clip(RoundedCornerShape(20.dp)).background(boardColors.surfaceContainer)) {
+                val cell = min(size.width / TETRIS_COLS, size.height / TETRIS_ROWS)
+                val left = (size.width - cell * TETRIS_COLS) / 2f
+                val top = (size.height - cell * TETRIS_ROWS) / 2f
+                drawRoundRect(boardColors.surfaceContainer, Offset(left, top), Size(cell * TETRIS_COLS, cell * TETRIS_ROWS), CornerRadius(cell * 0.35f))
+                for (row in 0 until TETRIS_ROWS) for (col in 0 until TETRIS_COLS) {
+                    val id = board[row][col]
+                    val inset = cell * 0.07f
+                    if (id == 0) drawRoundRect(boardColors.outlineVariant.copy(alpha = 0.18f), Offset(left + col * cell + inset, top + row * cell + inset), Size(cell - 2 * inset, cell - 2 * inset), CornerRadius(cell * 0.15f))
+                    else drawBlockCell(tetrisColor(id), left + col * cell, top + row * cell, cell)
+                }
+                if (!gameOver) piece.cells.forEach { (dx, dy) ->
+                    val px = x + dx
+                    val py = y + dy
+                    if (py in 0 until TETRIS_ROWS) drawBlockCell(tetrisColor(piece.id), left + px * cell, top + py * cell, cell)
+                }
+            }
+        }
+        if (gameOver) Text("Стоп! Попробуй ещё раз", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { move(-1) }, modifier = Modifier.weight(1f)) { Text("←") }
+            FilledTonalButton(onClick = rotate, modifier = Modifier.weight(1f)) { Text("Повернуть") }
+            FilledTonalButton(onClick = { move(1) }, modifier = Modifier.weight(1f)) { Text("→") }
+        }
+        Button(onClick = { hardDrop() }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = ArcadeGame.TETRIS.accent)) { Text("Сбросить фигуру", color = Color.White) }
+        FilledTonalButton(onClick = { reset++ }, modifier = Modifier.fillMaxWidth()) { Text("Начать заново") }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlockCell(color: Color, x: Float, y: Float, cell: Float) {
+    val inset = cell * 0.07f
+    drawRoundRect(color, Offset(x + inset, y + inset), Size(cell - 2 * inset, cell - 2 * inset), CornerRadius(cell * 0.2f))
+    drawRoundRect(Color.White.copy(alpha = 0.2f), Offset(x + inset * 1.5f, y + inset * 1.5f), Size(cell - inset * 3, cell * 0.18f), CornerRadius(cell * 0.1f))
+}
+
+private data class BlastPiece(val blocks: List<Pair<Int, Int>>) {
+    val width: Int get() = (blocks.maxOfOrNull { it.first } ?: 0) + 1
+    val height: Int get() = (blocks.maxOfOrNull { it.second } ?: 0) + 1
+}
+private const val BLAST_SIZE = 8
+private val BLAST_SHAPES = listOf(
+    BlastPiece(listOf(0 to 0)),
+    BlastPiece(listOf(0 to 0, 1 to 0)),
+    BlastPiece(listOf(0 to 0, 0 to 1)),
+    BlastPiece(listOf(0 to 0, 1 to 0, 2 to 0)),
+    BlastPiece(listOf(0 to 0, 0 to 1, 0 to 2)),
+    BlastPiece(listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1)),
+    BlastPiece(listOf(0 to 0, 1 to 0, 2 to 0, 1 to 1)),
+    BlastPiece(listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2)),
+    BlastPiece(listOf(0 to 0, 1 to 0, 2 to 0, 0 to 1, 1 to 1, 2 to 1))
+)
+private fun randomBlastTray(): List<BlastPiece?> = List(3) { BLAST_SHAPES.random() }
+private fun canFitBlast(board: List<List<Boolean>>, piece: BlastPiece, left: Int, top: Int): Boolean = piece.blocks.all { (dx, dy) ->
+    val x = left + dx
+    val y = top + dy
+    x in 0 until BLAST_SIZE && y in 0 until BLAST_SIZE && !board[y][x]
+}
+
+@Composable
+private fun BlockBlastGame(onBack: () -> Unit) {
+    var board by remember { mutableStateOf(List(BLAST_SIZE) { List(BLAST_SIZE) { false } }) }
+    var tray by remember { mutableStateOf(randomBlastTray()) }
+    var selected by remember { mutableIntStateOf(0) }
+    var score by remember { mutableIntStateOf(0) }
+    var gameOver by remember { mutableStateOf(false) }
+    var hint by remember { mutableStateOf("Выбери фигуру и коснись поля") }
+
+    val boardColors = MaterialTheme.colorScheme
+    fun anyMoves(nextBoard: List<List<Boolean>>, nextTray: List<BlastPiece?>): Boolean = nextTray.filterNotNull().any { candidate ->
+        (0 until BLAST_SIZE).any { row -> (0 until BLAST_SIZE).any { col -> canFitBlast(nextBoard, candidate, col, row) } }
+    }
+
+    fun placeAt(row: Int, col: Int) {
+        if (gameOver) return
+        val piece = tray.getOrNull(selected) ?: return
+        val left = col - (piece.width - 1) / 2
+        val top = row - (piece.height - 1) / 2
+        if (!canFitBlast(board, piece, left, top)) {
+            hint = "Сюда фигура не помещается"
+            return
+        }
+        val placed = board.map { it.toMutableList() }
+        piece.blocks.forEach { (dx, dy) -> placed[top + dy][left + dx] = true }
+        val fullRows = (0 until BLAST_SIZE).filter { y -> placed[y].all { it } }.toSet()
+        val fullCols = (0 until BLAST_SIZE).filter { x -> (0 until BLAST_SIZE).all { y -> placed[y][x] } }.toSet()
+        fullRows.forEach { y -> for (x in 0 until BLAST_SIZE) placed[y][x] = false }
+        fullCols.forEach { x -> for (y in 0 until BLAST_SIZE) placed[y][x] = false }
+        board = placed.map { it.toList() }
+        score += piece.blocks.size * 10 + (fullRows.size + fullCols.size) * 50
+        val leftOver = tray.toMutableList().also { it[selected] = null }
+        if (leftOver.all { it == null }) {
+            tray = randomBlastTray()
+            selected = 0
+            hint = if (fullRows.isNotEmpty() || fullCols.isNotEmpty()) "Отличная серия! Ряды очищены" else "Новая тройка фигур готова"
+        } else {
+            tray = leftOver
+            selected = leftOver.indexOfFirst { it != null }.coerceAtLeast(0)
+            hint = when {
+                fullRows.isNotEmpty() || fullCols.isNotEmpty() -> "Комбо! Ряды и столбцы очищены"
+                else -> "Хороший ход — выбери следующую фигуру"
+            }
+            if (!anyMoves(board, tray)) {
+                gameOver = true
+                hint = "Ходы закончились · попробуй новую партию"
+            }
+        }
+    }
+
+    GameSessionColumn(ArcadeGame.BLOCK_BLAST, score, onBack) {
+        GameBoardFrame {
+            Canvas(
+                Modifier.fillMaxWidth().height(318.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(boardColors.surfaceContainer)
+                    .pointerInput(board, tray, selected, gameOver) {
+                        detectTapGestures { tap ->
+                            val cell = min(size.width.toFloat() / BLAST_SIZE, size.height.toFloat() / BLAST_SIZE)
+                            val left = (size.width - cell * BLAST_SIZE) / 2f
+                            val top = (size.height - cell * BLAST_SIZE) / 2f
+                            val col = floor((tap.x - left) / cell).toInt()
+                            val row = floor((tap.y - top) / cell).toInt()
+                            if (col in 0 until BLAST_SIZE && row in 0 until BLAST_SIZE) placeAt(row, col)
+                        }
+                    }
+            ) {
+                val cell = min(size.width / BLAST_SIZE, size.height / BLAST_SIZE)
+                val left = (size.width - cell * BLAST_SIZE) / 2f
+                val top = (size.height - cell * BLAST_SIZE) / 2f
+                for (row in 0 until BLAST_SIZE) for (col in 0 until BLAST_SIZE) {
+                    val inset = cell * 0.07f
+                    val color = if (board[row][col]) ArcadeGame.BLOCK_BLAST.accent else boardColors.outlineVariant.copy(alpha = 0.18f)
+                    drawRoundRect(color, Offset(left + col * cell + inset, top + row * cell + inset), Size(cell - inset * 2, cell - inset * 2), CornerRadius(cell * 0.18f))
+                    if (board[row][col]) drawRoundRect(Color.White.copy(alpha = 0.22f), Offset(left + col * cell + inset * 1.5f, top + row * cell + inset * 1.5f), Size(cell - inset * 3, cell * 0.15f), CornerRadius(cell * 0.1f))
+                }
+            }
+        }
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = if (gameOver) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            tray.forEachIndexed { index, piece ->
+                val isSelected = index == selected && piece != null
+                val selectedColor by animateColorAsState(
+                    if (isSelected) ArcadeGame.BLOCK_BLAST.accent.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    label = "blast-piece-selection-$index"
+                )
+                Surface(
+                    onClick = { if (piece != null && !gameOver) selected = index },
+                    modifier = Modifier.weight(1f).height(96.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = selectedColor,
+                    border = if (isSelected) androidx.compose.foundation.BorderStroke(1.5.dp, ArcadeGame.BLOCK_BLAST.accent) else null
+                ) {
+                    if (piece == null) Box(contentAlignment = Alignment.Center) { Text("✓", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    else Canvas(Modifier.fillMaxSize().padding(10.dp)) {
+                        val cell = min(size.width / 4f, size.height / 4f)
+                        val width = piece.width * cell
+                        val height = piece.height * cell
+                        val left = (size.width - width) / 2f
+                        val top = (size.height - height) / 2f
+                        piece.blocks.forEach { (x, y) ->
+                            drawRoundRect(ArcadeGame.BLOCK_BLAST.accent, Offset(left + x * cell, top + y * cell), Size(cell * 0.86f, cell * 0.86f), CornerRadius(cell * 0.2f))
+                        }
+                    }
+                }
+            }
+        }
+        if (gameOver) Button(onClick = {
+            board = List(BLAST_SIZE) { List(BLAST_SIZE) { false } }
+            tray = randomBlastTray()
+            selected = 0
+            score = 0
+            gameOver = false
+            hint = "Выбери фигуру и коснись поля"
+        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = ArcadeGame.BLOCK_BLAST.accent)) { Text("Новая партия", color = Color.White) }
+        else Text("Коснись клетки поля, чтобы поставить выбранную фигуру", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+    }
+}

@@ -114,7 +114,7 @@ import kotlin.math.ceil
 import kotlin.math.sin
 
 private enum class Mood { LESSON, FREEDOM, BREAK, ALARM, CRITICAL, BEFORE, DONE, OFF, SUNDAY }
-private enum class Screen { HOME, SETTINGS }
+private enum class Screen { HOME, GAMES, SETTINGS }
 private data class LessonAt(val index: Int, val lesson: Lesson, val slot: BellSlot)
 private data class Highlights(val active: Int? = null, val next: Int? = null)
 private data class HeroState(
@@ -466,7 +466,7 @@ internal fun ScheduleRoot(
             onImportConsumed()
         }
     }
-    BackHandler(enabled = screen == Screen.SETTINGS) { screen = Screen.HOME }
+    BackHandler(enabled = screen == Screen.SETTINGS || screen == Screen.GAMES) { screen = Screen.HOME }
     BackHandler(enabled = !initialCheckComplete || requiredUpdate != null) { }
 
     Box(
@@ -501,24 +501,34 @@ internal fun ScheduleRoot(
                 },
                 label = "main-settings-navigation"
             ) { target ->
-                if (target == Screen.HOME) {
-                    val schedule = remember(currentData, selectedDay) { scheduledLessons(currentData, selectedDay) }
-                    HomeScreen(
+                when (target) {
+                    Screen.HOME -> HomeScreen(
                         data = currentData,
-                        lessons = schedule,
                         selectedDay = selectedDay,
                         onSelectDay = { selectedDay = it },
                         onSettings = { screen = Screen.SETTINGS; selectedDay = currentDayIndex().coerceIn(0, 5) },
                         onExport = { exportSchedule(currentData) },
                         onImport = ::requestImport,
-                        onNavigate = { if (it == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5); screen = it }
+                        onNavigate = { destination ->
+                            if (destination == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5)
+                            screen = destination
+                        }
                     )
-                } else {
-                    SettingsScreen(
+                    Screen.GAMES -> Column(Modifier.fillMaxSize()) {
+                        GamesScreen(Modifier.weight(1f))
+                        AppNavigationBar(Screen.GAMES) { destination ->
+                            if (destination == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5)
+                            screen = destination
+                        }
+                    }
+                    Screen.SETTINGS -> SettingsScreen(
                         data = currentData,
                         initialDay = selectedDay,
                         onBack = { screen = Screen.HOME },
-                        onNavigate = { if (it == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5); screen = it },
+                        onNavigate = { destination ->
+                            if (destination == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5)
+                            screen = destination
+                        },
                         onExport = { exportSchedule(currentData) },
                         onImport = ::requestImport,
                         onExportLogs = onExportLogs,
@@ -717,7 +727,6 @@ private fun DayLessonSection(data: ScheduleData, day: Int, lessons: List<LessonA
 @Composable
 private fun HomeScreen(
     data: ScheduleData,
-    lessons: List<LessonAt>,
     selectedDay: Int,
     onSelectDay: (Int) -> Unit,
     onSettings: () -> Unit,
@@ -739,19 +748,29 @@ private fun HomeScreen(
                     DaySelector(selectedDay, onSelectDay)
                 }
             }
-            item(key = "day-title") {
-                Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(Timetable.dayLong[selectedDay], style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                        Text("Уроки · ${lessons.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
-                        Text("${lessons.size}", modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.Bold)
+            item(key = "day-content") {
+                AnimatedContent(
+                    targetState = selectedDay,
+                    transitionSpec = {
+                        (slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it / 5 } + fadeIn()) togetherWith
+                            (slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it / 5 } + fadeOut())
+                    },
+                    label = "weekday-content-transition"
+                ) { visibleDay ->
+                    val dayLessons = scheduledLessons(data, visibleDay)
+                    Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(Timetable.dayLong[visibleDay], style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Уроки · ${dayLessons.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
+                                Text("${dayLessons.size}", modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        DayLessonSection(data, visibleDay, dayLessons, onSettings)
                     }
                 }
-            }
-            item(key = "day-lessons") {
-                DayLessonSection(data, selectedDay, lessons, onSettings)
             }
             item(key = "footer") {
                 Text("Недельные изменения сбрасываются автоматически в понедельник.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 3.dp, vertical = 3.dp))
@@ -761,7 +780,7 @@ private fun HomeScreen(
     }
 }
 
-private enum class AppGlyph { TODAY, TUNE, BACK, EXPORT, IMPORT, NEXT, CHEVRON_DOWN }
+private enum class AppGlyph { TODAY, TUNE, GAMEPAD, BACK, EXPORT, IMPORT, NEXT, CHEVRON_DOWN }
 
 @Composable
 private fun AppGlyphIcon(
@@ -803,6 +822,13 @@ private fun AppGlyphIcon(
                     drawCircle(cutout, 2.5f * scale, point(x, y))
                     drawCircle(tint, 2.5f * scale, point(x, y), style = Stroke(strokeWidth, cap = StrokeCap.Round))
                 }
+            }
+            AppGlyph.GAMEPAD -> {
+                drawRoundRect(tint, point(3f, 7f), Size(18f * scale, 11f * scale), CornerRadius(4f * scale), style = Stroke(strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                line(7.5f, 10f, 7.5f, 15f)
+                line(5f, 12.5f, 10f, 12.5f)
+                drawCircle(tint, 1.35f * scale, point(15.5f, 11f))
+                drawCircle(tint, 1.35f * scale, point(18f, 14f))
             }
             AppGlyph.BACK -> path(listOf(point(19f, 12f), point(5f, 12f), point(11f, 6f), point(5f, 12f), point(11f, 18f)))
             AppGlyph.EXPORT -> {
@@ -1132,6 +1158,20 @@ private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
                 )
             },
             label = { Text("Сегодня", style = MaterialTheme.typography.labelMedium, color = if (screen == Screen.HOME) colors.onSurface else colors.onSurfaceVariant) },
+            colors = androidx.compose.material3.NavigationBarItemDefaults.colors(indicatorColor = colors.secondaryContainer)
+        )
+        NavigationBarItem(
+            selected = screen == Screen.GAMES,
+            onClick = { onNavigate(Screen.GAMES) },
+            icon = {
+                AppGlyphIcon(
+                    AppGlyph.GAMEPAD,
+                    modifier = Modifier.size(26.dp),
+                    tint = if (screen == Screen.GAMES) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                    cutout = colors.secondaryContainer
+                )
+            },
+            label = { Text("Игры", style = MaterialTheme.typography.labelMedium, color = if (screen == Screen.GAMES) colors.onSurface else colors.onSurfaceVariant) },
             colors = androidx.compose.material3.NavigationBarItemDefaults.colors(indicatorColor = colors.secondaryContainer)
         )
         NavigationBarItem(
