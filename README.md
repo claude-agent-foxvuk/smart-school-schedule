@@ -1,15 +1,17 @@
 # Smart School Schedule
 
-A native Android school timetable built with Kotlin, Jetpack Compose, and Material 3. No WebView, embedded HTML, or network access is used at runtime.
+A native Android school timetable built with Kotlin, Jetpack Compose, and Material 3 Expressive. No WebView, embedded HTML, or network access is used at runtime.
 
 ## Features
 
 - Live countdown for the current lesson or break, with animated progress and urgency colors.
 - Fixed bell schedule, day tabs, lesson rooms, and gap-aware break lengths.
+- Starts with an empty timetable; no demo lessons are preloaded. The user fills and saves the regular weekly schedule.
 - Persistent weekly base timetable plus temporary current-week changes that reset automatically when the ISO week changes.
-- Built-in timetable preset (`preset-7e3a9c`) and user-created reusable presets.
+- An optional built-in timetable preset (neutral ID `preset-7e3a9c`) and user-created reusable presets.
 - JSON import/export through Android's system document picker; data is stored locally with SharedPreferences.
-- System light/dark theme, safe status/navigation-bar insets, and adaptive school-clock launcher icon.
+- System light/dark theme, safe status/navigation-bar insets, and adaptive neon-violet clock launcher icon.
+- Settings data is loaded/saved off the main thread; the editor uses a lazy list and spring-based screen transitions.
 
 **Migration from the old WebView build:** its browser storage is separate from native app storage. Before replacing/uninstalling the old APK, export a JSON backup there; the native app accepts the existing `smart-school-schedule` backup format and can import that file.
 
@@ -31,6 +33,10 @@ The workflow needs `contents: write` permission, already declared in YAML. If re
 
 The built-in preset includes the timetable and room numbers supplied for this app. Keep the repository private unless you have permission to publish those details or replace them with generic sample data.
 
+## Versioning
+
+The Android package is pinned at `versionCode 1` and `versionName 1.0`; do not change either without an explicit request.
+
 ## Toolchain
 
-The project targets Android API 37 and uses Android Gradle Plugin 9.1.1 with Gradle 9.3.1. The workflow explicitly installs the published SDK platform package `platforms;android-37.0`.
+The project targets Android API 37.1 and uses Android Gradle Plugin 9.3.1 with Gradle 9.5.0. The workflow explicitly installs `platforms;android-37.1`, required by the Compose Material 3 Expressive dependency set.

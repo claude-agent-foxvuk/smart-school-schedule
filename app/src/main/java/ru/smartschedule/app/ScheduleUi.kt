@@ -1,17 +1,25 @@
 package ru.smartschedule.app
 
-import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +27,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,24 +37,30 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -57,6 +70,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -71,14 +85,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -88,46 +104,10 @@ import java.util.UUID
 import kotlin.math.ceil
 import kotlin.math.sin
 
-private val Ink = Color(0xFF0A0E19)
-private val Violet = Color(0xFF7183F7)
-private val Mint = Color(0xFF31C9A5)
-private val Danger = Color(0xFFE44558)
-
-@Composable
-internal fun ScheduleTheme(content: @Composable () -> Unit) {
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    val colors = if (dark) {
-        darkColorScheme(
-            primary = Color(0xFFADB8FF),
-            onPrimary = Color(0xFF17205A),
-            secondary = Color(0xFF69DFC0),
-            background = Ink,
-            surface = Color(0xFF141A29),
-            surfaceVariant = Color(0xFF20283A),
-            onSurface = Color(0xFFEAF0FF),
-            onSurfaceVariant = Color(0xFFADB8CF),
-            error = Color(0xFFFF7B83)
-        )
-    } else {
-        lightColorScheme(
-            primary = Color(0xFF485AB7),
-            onPrimary = Color.White,
-            secondary = Color(0xFF087F68),
-            background = Color(0xFFF4F6FC),
-            surface = Color.White,
-            surfaceVariant = Color(0xFFE9EDF7),
-            onSurface = Color(0xFF182038),
-            onSurfaceVariant = Color(0xFF535F78),
-            error = Color(0xFFB3263B)
-        )
-    }
-    MaterialTheme(colorScheme = colors, content = content)
-}
-
 private enum class Mood { LESSON, FREEDOM, BREAK, ALARM, CRITICAL, BEFORE, DONE, OFF, SUNDAY }
-
+private enum class Screen { HOME, SETTINGS }
 private data class LessonAt(val index: Int, val lesson: Lesson, val slot: BellSlot)
-
+private data class Highlights(val active: Int? = null, val next: Int? = null)
 private data class HeroState(
     val mood: Mood,
     val title: String,
@@ -139,9 +119,52 @@ private data class HeroState(
     val next: LessonAt? = null,
     val warning: String? = null,
     val elapsedMinutes: Int = 0,
-    val durationMinutes: Int = 0,
-    val isSunday: Boolean = false
+    val durationMinutes: Int = 0
 )
+private data class HeroPalette(val container: Color, val onContainer: Color, val accent: Color)
+
+@Composable
+internal fun ScheduleTheme(content: @Composable () -> Unit) {
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val colors = if (dark) {
+        darkColorScheme(
+            primary = Color(0xFFD0BCFF), onPrimary = Color(0xFF381E72),
+            primaryContainer = Color(0xFF4F378B), onPrimaryContainer = Color(0xFFEADDFF),
+            secondary = Color(0xFF83DDBD), onSecondary = Color(0xFF00382A),
+            secondaryContainer = Color(0xFF1D5140), onSecondaryContainer = Color(0xFFB9F1D8),
+            tertiary = Color(0xFFFFA9E9), onTertiary = Color(0xFF56104F),
+            tertiaryContainer = Color(0xFF702B68), onTertiaryContainer = Color(0xFFFFD7F2),
+            error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
+            errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
+            background = Color(0xFF12101A), onBackground = Color(0xFFE9E0F2),
+            surface = Color(0xFF17141F), onSurface = Color(0xFFE9E0F2),
+            surfaceVariant = Color(0xFF302B39), onSurfaceVariant = Color(0xFFD0C4D8),
+            outline = Color(0xFF9A8FA2), outlineVariant = Color(0xFF4B4353)
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(0xFF6750A4), onPrimary = Color(0xFFFFFFFF),
+            primaryContainer = Color(0xFFEADDFF), onPrimaryContainer = Color(0xFF21005D),
+            secondary = Color(0xFF176B52), onSecondary = Color(0xFFFFFFFF),
+            secondaryContainer = Color(0xFFB7F1D8), onSecondaryContainer = Color(0xFF002114),
+            tertiary = Color(0xFF9A277B), onTertiary = Color(0xFFFFFFFF),
+            tertiaryContainer = Color(0xFFFFD7F2), onTertiaryContainer = Color(0xFF390038),
+            error = Color(0xFFBA1A1A), onError = Color(0xFFFFFFFF),
+            errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
+            background = Color(0xFFFCF8FF), onBackground = Color(0xFF1D1A24),
+            surface = Color(0xFFFCF8FF), onSurface = Color(0xFF1D1A24),
+            surfaceVariant = Color(0xFFE9E0EE), onSurfaceVariant = Color(0xFF4B4452),
+            outline = Color(0xFF7D7484), outlineVariant = Color(0xFFCDC4D4)
+        )
+    }
+    val base = MaterialTheme.typography
+    val typography = androidx.compose.material3.Typography(
+        displayLarge = base.displayLarge.copy(fontWeight = FontWeight.Black, letterSpacing = (-3).sp),
+        headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
+        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold)
+    )
+    MaterialTheme(colorScheme = colors, typography = typography, content = content)
+}
 
 private fun currentDayIndex(date: LocalDate = LocalDate.now()): Int = date.dayOfWeek.value - 1
 
@@ -156,106 +179,109 @@ private fun effectiveDay(data: ScheduleData, day: Int): List<Lesson> {
 
 private fun scheduledLessons(data: ScheduleData, day: Int): List<LessonAt> {
     if (day !in 0..5) return emptyList()
-    val lessons = effectiveDay(data, day)
-    return lessons.mapIndexedNotNull { index, lesson ->
+    return effectiveDay(data, day).mapIndexedNotNull { index, lesson ->
         if (lesson.subject.isBlank()) null else LessonAt(index, lesson, Timetable.slots[index])
     }
 }
 
+private fun highlights(data: ScheduleData, day: Int, nowMillis: Long): Highlights {
+    if (day !in 0..5 || day != currentDayIndex()) return Highlights()
+    val now = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMillis), ZoneId.systemDefault())
+    val minute = now.hour * 60 + now.minute + now.second / 60.0
+    val lessons = scheduledLessons(data, day)
+    val active = lessons.firstOrNull { minute >= it.slot.start && minute < it.slot.end }
+    val next = if (active == null) lessons.firstOrNull { it.slot.start > minute } else null
+    return Highlights(active?.index, next?.index)
+}
+
 private fun computeHero(data: ScheduleData, nowMillis: Long): HeroState {
-    val dateTime = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMillis), ZoneId.systemDefault())
-    val day = dateTime.dayOfWeek.value - 1
+    val now = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMillis), ZoneId.systemDefault())
+    val day = now.dayOfWeek.value - 1
     if (day == 6) {
-        val mondayFirst = data.baseSchedule.firstOrNull()?.mapIndexedNotNull { index, lesson ->
+        val nextMonday = data.baseSchedule.firstOrNull()?.mapIndexedNotNull { index, lesson ->
             if (lesson.subject.isBlank()) null else LessonAt(index, lesson, Timetable.slots[index])
         }?.firstOrNull()
-        return HeroState(
-            mood = Mood.SUNDAY,
-            title = "Воскресенье ☀",
-            detail = "Отдыхай — школьных звонков сегодня нет.",
-            timer = "—",
-            timerCaption = "хорошего отдыха",
-            progress = 0f,
-            next = mondayFirst,
-            isSunday = true
-        )
+        return HeroState(Mood.SUNDAY, "Воскресенье", "День для отдыха и перезагрузки.", "—", "никаких звонков", 0f, next = nextMonday)
     }
 
-    val minuteNow = dateTime.hour * 60.0 + dateTime.minute + dateTime.second / 60.0 + dateTime.nano / 60_000_000_000.0
+    val minute = now.hour * 60.0 + now.minute + now.second / 60.0 + now.nano / 60_000_000_000.0
     val lessons = scheduledLessons(data, day)
-    val active = lessons.firstOrNull { minuteNow >= it.slot.start && minuteNow < it.slot.end }
-    val previous = lessons.lastOrNull { it.slot.end <= minuteNow }
-    val next = lessons.firstOrNull { it.slot.start > minuteNow }
-
-    fun countdown(targetMinute: Int): String {
-        val total = ceil((targetMinute - minuteNow) * 60.0).toInt().coerceAtLeast(0)
-        return "%02d:%02d".format(Locale.US, total / 60, total % 60)
+    val active = lessons.firstOrNull { minute >= it.slot.start && minute < it.slot.end }
+    val previous = lessons.lastOrNull { it.slot.end <= minute }
+    val next = lessons.firstOrNull { it.slot.start > minute }
+    fun timer(target: Int): String {
+        val seconds = ceil((target - minute) * 60.0).toInt().coerceAtLeast(0)
+        return "%02d:%02d".format(Locale.US, seconds / 60, seconds % 60)
     }
 
     if (active != null) {
-        val remaining = ceil((active.slot.end - minuteNow) * 60.0).toInt().coerceAtLeast(0)
-        val mood = if (remaining <= 300) Mood.FREEDOM else Mood.LESSON
-        val progress = ((minuteNow - active.slot.start) / (active.slot.end - active.slot.start)).toFloat().coerceIn(0f, 1f)
-        val following = lessons.firstOrNull { it.slot.start > active.slot.start }
+        val seconds = ceil((active.slot.end - minute) * 60).toInt().coerceAtLeast(0)
         return HeroState(
-            mood = mood,
+            mood = if (seconds <= 300) Mood.FREEDOM else Mood.LESSON,
             title = "${active.index + 1} урок",
             detail = active.lesson.subject,
-            timer = countdown(active.slot.end),
+            timer = timer(active.slot.end),
             timerCaption = when {
-                remaining <= 60 -> "Последняя минута!"
-                remaining <= 300 -> "Финишная прямая!"
-                else -> "до конца урока"
+                seconds <= 60 -> "Последняя минута"
+                seconds <= 300 -> "Финишная прямая"
+                else -> "до звонка"
             },
-            progress = progress,
+            progress = ((minute - active.slot.start) / (active.slot.end - active.slot.start)).toFloat().coerceIn(0f, 1f),
             current = active,
-            next = following,
-            warning = if (remaining <= 300) "ПОЧТИ СВОБОДА!" else null,
-            elapsedMinutes = (minuteNow - active.slot.start).toInt(),
+            next = lessons.firstOrNull { it.slot.start > active.slot.start },
+            warning = if (seconds <= 300) "ПОЧТИ СВОБОДА" else null,
+            elapsedMinutes = (minute - active.slot.start).toInt(),
             durationMinutes = active.slot.end - active.slot.start
         )
     }
 
     if (next != null) {
         val isBreak = previous != null
-        val remaining = ceil((next.slot.start - minuteNow) * 60.0).toInt().coerceAtLeast(0)
+        val seconds = ceil((next.slot.start - minute) * 60).toInt().coerceAtLeast(0)
         val duration = if (isBreak) (next.slot.start - previous!!.slot.end).coerceAtLeast(1) else 0
-        val elapsed = if (isBreak) (minuteNow - previous!!.slot.end).coerceAtLeast(0.0) else 0.0
+        val elapsed = if (isBreak) (minute - previous!!.slot.end).coerceAtLeast(0.0) else 0.0
         val mood = when {
             !isBreak -> Mood.BEFORE
-            remaining <= 60 -> Mood.CRITICAL
-            remaining <= 120 -> Mood.ALARM
+            seconds <= 60 -> Mood.CRITICAL
+            seconds <= 120 -> Mood.ALARM
             else -> Mood.BREAK
-        }
-        val warning = when (mood) {
-            Mood.CRITICAL -> "ЗВОНОК СЕЙЧАС БУДЕТ!"
-            Mood.ALARM -> "БЕГОМ В КАБИНЕТ ${next.lesson.room.ifBlank { "?" }}!"
-            else -> null
         }
         return HeroState(
             mood = mood,
             title = if (isBreak) "Перемена" else "До первого урока",
-            detail = if (isBreak) "Отдыхай · ${duration} мин перемена" else "Первый звонок в ${next.slot.startText}",
-            timer = countdown(next.slot.start),
+            detail = if (isBreak) "Пауза · $duration минут" else "Первый урок начнётся в ${next.slot.startText}",
+            timer = timer(next.slot.start),
             timerCaption = when (mood) {
-                Mood.CRITICAL -> "звонок сейчас будет!"
-                Mood.ALARM -> "не опоздай на урок"
+                Mood.CRITICAL -> "Звонок вот-вот"
+                Mood.ALARM -> "Пора двигаться"
                 else -> if (isBreak) "до конца перемены" else "до первого звонка"
             },
             progress = if (isBreak) (elapsed / duration).toFloat().coerceIn(0f, 1f) else 0f,
-            current = null,
             next = next,
-            warning = warning,
+            warning = when (mood) {
+                Mood.CRITICAL -> "ЗВОНОК СЕЙЧАС БУДЕТ"
+                Mood.ALARM -> "БЕГОМ В КАБИНЕТ ${next.lesson.room.ifBlank { "?" }}"
+                else -> null
+            },
             elapsedMinutes = elapsed.toInt(),
             durationMinutes = duration
         )
     }
 
     return if (previous != null) {
-        HeroState(Mood.DONE, "Домой! 🎉", "Уроков больше нет — отдыхай!", "—", "школьный день окончен", 1f, current = previous)
+        HeroState(Mood.DONE, "На сегодня всё", "Уроки закончились. Можно выдыхать.", "—", "отличного отдыха", 1f, current = previous)
     } else {
-        HeroState(Mood.OFF, "День без уроков", "Расписание на сегодня пустое.", "—", "", 0f)
+        HeroState(Mood.OFF, "Пустой день", "Добавь уроки в настройках или выбери пресет.", "—", "", 0f)
     }
+}
+
+private fun paletteFor(mood: Mood, scheme: androidx.compose.material3.ColorScheme): HeroPalette = when (mood) {
+    Mood.LESSON, Mood.BEFORE -> HeroPalette(scheme.primaryContainer, scheme.onPrimaryContainer, scheme.primary)
+    Mood.FREEDOM, Mood.SUNDAY -> HeroPalette(scheme.tertiaryContainer, scheme.onTertiaryContainer, scheme.tertiary)
+    Mood.BREAK -> HeroPalette(scheme.secondaryContainer, scheme.onSecondaryContainer, scheme.secondary)
+    Mood.ALARM, Mood.CRITICAL -> HeroPalette(scheme.errorContainer, scheme.onErrorContainer, scheme.error)
+    Mood.DONE -> HeroPalette(scheme.surfaceVariant, scheme.onSurfaceVariant, scheme.secondary)
+    Mood.OFF -> HeroPalette(scheme.surface, scheme.onSurface, scheme.primary)
 }
 
 @Composable
@@ -265,581 +291,713 @@ internal fun ScheduleRoot(
     onExport: (String) -> Unit,
     onImport: () -> Unit
 ) {
-    val context = LocalContext.current
-    var data by remember { mutableStateOf(ScheduleCodec.load(context)) }
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val context = LocalContext.current.applicationContext
+    var data by remember { mutableStateOf<ScheduleData?>(null) }
+    var screen by remember { mutableStateOf(Screen.HOME) }
     var selectedDay by remember { mutableIntStateOf(currentDayIndex().coerceIn(0, 5)) }
-    var editorOpen by remember { mutableStateOf(false) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    fun save(next: ScheduleData) {
+    fun persist(next: ScheduleData) {
         data = next
-        ScheduleCodec.save(context, next)
+        scope.launch(Dispatchers.IO) { ScheduleCodec.save(context, next) }
     }
-    fun notify(message: String) {
-        scope.launch { snackbar.showSnackbar(message) }
-    }
+    fun announce(message: String) { scope.launch { snackbar.showSnackbar(message) } }
 
+    LaunchedEffect(context) {
+        data = withContext(Dispatchers.IO) { ScheduleCodec.load(context) }
+    }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1000)
             nowMillis = System.currentTimeMillis()
-            val currentWeek = ScheduleCodec.currentWeekId()
-            if (data.overrideWeekId != currentWeek) {
-                save(data.copy(overrideWeekId = currentWeek, overrides = emptyMap()))
-                snackbar.showSnackbar("Новая неделя — временные замены сброшены")
+            val current = data
+            val week = ScheduleCodec.currentWeekId()
+            if (current != null && current.overrideWeekId != week) {
+                persist(current.copy(overrideWeekId = week, overrides = emptyMap()))
+                snackbar.showSnackbar("Новая неделя — замены сброшены")
             }
         }
     }
-
     LaunchedEffect(importedBackupJson) {
         val payload = importedBackupJson ?: return@LaunchedEffect
         try {
-            save(ScheduleCodec.decodeBackup(payload))
-            snackbar.showSnackbar("Расписание и пресеты импортированы")
+            val restored = withContext(Dispatchers.IO) { ScheduleCodec.decodeBackup(payload) }
+            persist(restored)
+            snackbar.showSnackbar("Резервная копия импортирована")
         } catch (error: Exception) {
-            snackbar.showSnackbar(error.message ?: "Не удалось импортировать копию")
+            snackbar.showSnackbar(error.message ?: "Не удалось импортировать файл")
         } finally {
             onImportConsumed()
         }
     }
-
-    BackHandler(enabled = editorOpen) { editorOpen = false }
+    BackHandler(enabled = screen == Screen.SETTINGS) { screen = Screen.HOME }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-        Column(
-            modifier = Modifier.fillMaxSize().widthIn(max = 760.dp).align(Alignment.TopCenter)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            AppHeader(
-                onSettings = { selectedDay = currentDayIndex().coerceIn(0, 5); editorOpen = true },
-                onExport = { onExport(ScheduleCodec.encode(data)) },
-                onImport = onImport
-            )
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    HeroCard(
-                        state = computeHero(data, nowMillis),
+        val currentData = data
+        if (currentData == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            }
+        } else {
+            AnimatedContent(
+                targetState = screen,
+                transitionSpec = {
+                    (slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it / 7 } + fadeIn()) togetherWith
+                        (slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it / 7 } + fadeOut())
+                },
+                label = "main-settings-navigation"
+            ) { target ->
+                if (target == Screen.HOME) {
+                    val hero by remember(currentData) { derivedStateOf { computeHero(currentData, nowMillis) } }
+                    val schedule = remember(currentData, selectedDay) { scheduledLessons(currentData, selectedDay) }
+                    val dayHighlights by remember(currentData, selectedDay) { derivedStateOf { highlights(currentData, selectedDay, nowMillis) } }
+                    HomeScreen(
+                        data = currentData,
+                        hero = hero,
+                        lessons = schedule,
+                        highlights = dayHighlights,
+                        selectedDay = selectedDay,
                         nowMillis = nowMillis,
-                        dark = androidx.compose.foundation.isSystemInDarkTheme()
+                        onSelectDay = { selectedDay = it },
+                        onSettings = { screen = Screen.SETTINGS; selectedDay = currentDayIndex().coerceIn(0, 5) },
+                        onExport = { onExport(ScheduleCodec.encode(currentData)) },
+                        onImport = onImport,
+                        onNavigate = { if (it == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5); screen = it }
                     )
-                }
-                item {
-                    SectionTitle("Расписание на день", "Уроки и кабинеты · сетка 08:00–13:50")
-                    DaySelector(selected = selectedDay, onSelect = { selectedDay = it })
-                }
-                item {
-                    DayScheduleList(data = data, day = selectedDay, nowMillis = nowMillis)
-                }
-                item {
-                    Text(
-                        "Замены действуют до конца недели. Экспортируй JSON, чтобы перенести данные на другое устройство.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)
+                } else {
+                    SettingsScreen(
+                        data = currentData,
+                        initialDay = selectedDay,
+                        onBack = { screen = Screen.HOME },
+                        onNavigate = { if (it == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5); screen = it },
+                        onExport = { onExport(ScheduleCodec.encode(currentData)) },
+                        onImport = onImport,
+                        onSave = { persist(it) },
+                        onMessage = ::announce
                     )
                 }
             }
         }
         SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 8.dp))
     }
-
-    if (editorOpen) {
-        ScheduleEditorDialog(
-            data = data,
-            initialDay = selectedDay,
-            onDismiss = { editorOpen = false },
-            onSaveWeek = { day, edited ->
-                val base = data.baseSchedule[day]
-                val dayOverrides = mutableMapOf<Int, Lesson?>()
-                for (slot in 0..6) {
-                    val clean = edited[slot].normalized()
-                    if (clean != base[slot]) dayOverrides[slot] = if (clean.subject.isBlank()) null else clean
-                }
-                val all = data.overrides.toMutableMap()
-                if (dayOverrides.isEmpty()) all.remove(day) else all[day] = dayOverrides
-                save(data.copy(overrideWeekId = ScheduleCodec.currentWeekId(), overrides = all))
-                editorOpen = false
-                notify("Изменения сохранены до конца недели")
-            },
-            onSaveBase = { day, edited ->
-                val rows = data.baseSchedule.toMutableList()
-                rows[day] = edited.map { it.normalized() }
-                val all = data.overrides.toMutableMap()
-                val changes = all[day]?.toMutableMap() ?: mutableMapOf()
-                changes.entries.removeAll { (index, value) -> (value ?: Lesson()) == rows[day][index] }
-                if (changes.isEmpty()) all.remove(day) else all[day] = changes
-                save(data.copy(baseSchedule = rows, overrides = all))
-                editorOpen = false
-                notify("Постоянное расписание сохранено")
-            },
-            onResetDay = { day ->
-                save(data.copy(overrides = data.overrides - day))
-                editorOpen = false
-                notify("Замены выбранного дня сброшены")
-            },
-            onResetWeek = {
-                save(data.copy(overrideWeekId = ScheduleCodec.currentWeekId(), overrides = emptyMap()))
-                editorOpen = false
-                notify("Замены недели сброшены")
-            },
-            onApplyPreset = { preset ->
-                save(data.copy(baseSchedule = preset.schedule, overrideWeekId = ScheduleCodec.currentWeekId(), overrides = emptyMap()))
-                notify("Пресет применён")
-            },
-            onSavePreset = { name ->
-                val preset = SchedulePreset(UUID.randomUUID().toString(), name, data.baseSchedule)
-                save(data.copy(savedPresets = data.savedPresets + preset))
-                notify("Пресет сохранён")
-                preset.id
-            },
-            onDeletePreset = { id ->
-                save(data.copy(savedPresets = data.savedPresets.filterNot { it.id == id }))
-                notify("Пресет удалён")
-            }
-        )
-    }
 }
 
-private fun Lesson.normalized(): Lesson = if (subject.isBlank()) Lesson() else copy(subject = subject.trim(), room = room.trim())
+@Composable
+private fun HomeScreen(
+    data: ScheduleData,
+    hero: HeroState,
+    lessons: List<LessonAt>,
+    highlights: Highlights,
+    selectedDay: Int,
+    nowMillis: Long,
+    onSelectDay: (Int) -> Unit,
+    onSettings: () -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    onNavigate: (Screen) -> Unit
+) {
+    Column(Modifier.fillMaxSize()) {
+        AppHeader(onSettings, onExport, onImport)
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, top = 5.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
+            item(key = "hero") { HeroCard(hero, nowMillis) }
+            item(key = "week-strip") {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    SectionHeading("Твоя неделя", "Выбери день и проверь, что дальше")
+                    DaySelector(selectedDay, onSelectDay)
+                }
+            }
+            item(key = "day-title") {
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(Timetable.dayLong[selectedDay], style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Уроки · ${lessons.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
+                        Text("${lessons.size}", modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            if (lessons.isEmpty()) {
+                item(key = "empty-day") { EmptyScheduleCard(onSettings) }
+            } else {
+                itemsIndexed(lessons, key = { _, item -> "lesson-${selectedDay}-${item.index}" }) { position, item ->
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        if (position > 0) {
+                            val gap = item.slot.start - lessons[position - 1].slot.end
+                            if (gap > 0) BreakDivider(gap)
+                        }
+                        LessonCard(
+                            item = item,
+                            isCurrent = highlights.active == item.index,
+                            isNext = highlights.next == item.index,
+                            isReplacement = data.overrides[selectedDay]?.containsKey(item.index) == true
+                        )
+                    }
+                }
+            }
+            item(key = "footer") {
+                Text("Недельные изменения сбрасываются автоматически в понедельник.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 3.dp, vertical = 3.dp))
+            }
+        }
+        AppNavigationBar(Screen.HOME, onNavigate)
+    }
+}
 
 @Composable
 private fun AppHeader(onSettings: () -> Unit, onExport: () -> Unit, onImport: () -> Unit) {
-    val today = LocalDate.now()
-    val dateText = today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("ru")))
+    val date = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("ru")))
         .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("ru")) else it.toString() }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 1.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(shape = RoundedCornerShape(15.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(43.dp)) {
+        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(48.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                Text("◷", color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("◷", color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             }
         }
-        Column(Modifier.weight(1f).padding(start = 11.dp)) {
-            Text("Умное расписание", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(dateText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text("Расписание", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        TopAction("↓", "Экспорт JSON", onExport)
-        TopAction("↑", "Импорт JSON", onImport)
-        TopAction("⚙", "Настроить", onSettings)
+        HeaderAction("⇩", "Экспорт JSON", onExport)
+        HeaderAction("⇧", "Импорт JSON", onImport)
+        HeaderAction("⚙", "Настройки", onSettings)
     }
 }
 
 @Composable
-private fun TopAction(symbol: String, description: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
-        Text(symbol, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+private fun HeaderAction(symbol: String, description: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.68f),
+        modifier = Modifier.padding(horizontal = 2.dp).size(38.dp).semantics { contentDescription = description }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(symbol, color = MaterialTheme.colorScheme.primary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
 @Composable
-private fun SectionTitle(title: String, subtitle: String) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+private fun SectionHeading(title: String, subtitle: String) {
+    Column {
+        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun DaySelector(selected: Int, onSelect: (Int) -> Unit) {
+private fun DaySelector(selectedDay: Int, onSelect: (Int) -> Unit) {
     val today = LocalDate.now()
     val current = currentDayIndex(today)
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        Timetable.dayShort.indices.forEach { day ->
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Timetable.dayShort.forEachIndexed { day, label ->
             val delta = if (current == 6) day + 1 else day - current
             val date = today.plusDays(delta.toLong())
-            val active = selected == day
-            val isToday = day == current
-            Surface(
+            FilterChip(
+                selected = selectedDay == day,
                 onClick = { onSelect(day) },
-                shape = RoundedCornerShape(13.dp),
-                color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.width(52.dp)
-            ) {
-                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(Timetable.dayShort[day], fontWeight = FontWeight.Bold, fontSize = 12.sp,
-                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
-                    Text("%02d.%02d".format(Locale.US, date.dayOfMonth, date.monthValue), fontSize = 9.sp,
-                        color = if (isToday) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroCard(state: HeroState, nowMillis: Long, dark: Boolean) {
-    val target = when (state.mood) {
-        Mood.LESSON, Mood.BEFORE -> if (dark) Color(0xFF1B2344) else Color(0xFFE8ECFF)
-        Mood.FREEDOM -> if (dark) Color(0xFF123C38) else Color(0xFFE0F7EF)
-        Mood.BREAK -> if (dark) Color(0xFF12352F) else Color(0xFFE5F7EE)
-        Mood.ALARM, Mood.CRITICAL -> if (dark) Color(0xFF3A1824) else Color(0xFFFFE6E8)
-        Mood.DONE, Mood.SUNDAY -> if (dark) Color(0xFF1B2A31) else Color(0xFFE7F2F2)
-        Mood.OFF -> MaterialTheme.colorScheme.surface
-    }
-    val background by animateColorAsState(target, tween(550, easing = FastOutSlowInEasing), label = "hero-color")
-    val accent = when (state.mood) {
-        Mood.FREEDOM, Mood.BREAK -> if (dark) Color(0xFF78E8C6) else Color(0xFF087F68)
-        Mood.ALARM, Mood.CRITICAL -> if (dark) Color(0xFFFF8A94) else Color(0xFFB3263B)
-        else -> MaterialTheme.colorScheme.primary
-    }
-    val transition = rememberInfiniteTransition(label = "hero-pulse")
-    val pulse by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.035f,
-        animationSpec = infiniteRepeatable(tween(850, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pulse"
-    )
-    val secondsLeft = state.timer.split(':').let { parts ->
-        if (parts.size == 2) (parts[0].toIntOrNull() ?: 0) * 60 + (parts[1].toIntOrNull() ?: 0) else Int.MAX_VALUE
-    }
-    val shouldPulse = state.mood == Mood.FREEDOM || state.mood == Mood.ALARM || state.mood == Mood.CRITICAL
-    val pulseScale = if (shouldPulse) pulse else 1f
-    val shake = if (state.mood == Mood.CRITICAL && secondsLeft in 1..30) (sin(nowMillis / 45.0) * 3.2).toFloat() else 0f
-    Card(
-        modifier = Modifier.fillMaxWidth().graphicsLayer(translationX = shake),
-        shape = RoundedCornerShape(26.dp),
-        colors = CardDefaults.cardColors(containerColor = background),
-        border = BorderStroke(1.dp, accent.copy(alpha = if (state.mood == Mood.ALARM || state.mood == Mood.CRITICAL) 0.42f else 0.16f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
-    ) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("ТВОЙ ДЕНЬ · LIVE", fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(LocalDate.now().format(DateTimeFormatter.ofPattern("d MMMM", Locale("ru"))), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Text(state.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
-            if (state.detail.isNotBlank()) {
-                Text(state.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (state.current != null && state.mood != Mood.DONE) {
-                RoomPill(label = "ТВОЙ КАБИНЕТ", room = state.current.lesson.room.ifBlank { "—" }, accent = accent)
-            }
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    state.timer,
-                    modifier = Modifier.graphicsLayer(scaleX = pulseScale, scaleY = pulseScale),
-                    fontSize = 57.sp,
-                    lineHeight = 62.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = (-3).sp,
-                    color = accent
+                label = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(label, color = if (selectedDay == day) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)
+                        Text("%02d.%02d".format(Locale.US, date.dayOfMonth, date.monthValue), fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 12.dp, bottomEnd = 20.dp, bottomStart = 12.dp),
+                colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
                 )
-                Text(state.timerCaption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(3.dp))
-                LinearProgressIndicator(
-                    progress = { state.progress.coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
-                    color = accent,
-                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-                )
-            }
-            state.warning?.let {
-                Surface(color = accent.copy(alpha = 0.14f), contentColor = accent, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))) {
-                    Text(it, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp), fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.3.sp)
-                }
-            }
-            NextLessonCard(state, accent)
+            )
         }
     }
 }
 
 @Composable
-private fun RoomPill(label: String, room: String, accent: Color) {
-    Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f), shape = RoundedCornerShape(13.dp), border = BorderStroke(1.dp, accent.copy(alpha = 0.18f))) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(label, fontSize = 9.sp, letterSpacing = 0.7.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(room, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
-        }
+private fun HeroCard(state: HeroState, nowMillis: Long) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = paletteFor(state.mood, scheme)
+    val isUrgent = state.mood == Mood.ALARM || state.mood == Mood.CRITICAL
+    val container by animateColorAsState(palette.container, spring(stiffness = Spring.StiffnessLow), label = "expressive-hero-color")
+    val corner by animateDpAsState(if (isUrgent) 38.dp else 28.dp, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow), label = "expressive-hero-shape")
+    val shape = RoundedCornerShape(topStart = corner, topEnd = 22.dp, bottomEnd = corner, bottomStart = 22.dp)
+    val infinite = rememberInfiniteTransition(label = "countdown-pulse")
+    val pulse by infinite.animateFloat(1f, 1.045f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
+    val secondsLeft = remember(state.timer) {
+        state.timer.split(':').takeIf { it.size == 2 }?.let { (m, s) -> (m.toIntOrNull() ?: 0) * 60 + (s.toIntOrNull() ?: 0) } ?: Int.MAX_VALUE
     }
-}
+    val shouldPulse = state.mood == Mood.FREEDOM || isUrgent
+    val scale by animateFloatAsState(if (shouldPulse) pulse else 1f, spring(dampingRatio = 0.65f), label = "countdown-scale")
+    val shake = if (state.mood == Mood.CRITICAL && secondsLeft in 1..30) (sin(nowMillis / 44.0) * 3.5).toFloat() else 0f
+    var showElapsed by remember { mutableStateOf(false) }
+    val progress by animateFloatAsState(state.progress, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow), label = "lesson-progress")
 
-@Composable
-private fun NextLessonCard(state: HeroState, accent: Color) {
-    val next = state.next
     Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-        shape = RoundedCornerShape(17.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+        modifier = Modifier.fillMaxWidth().graphicsLayer(translationX = shake),
+        shape = shape,
+        color = container,
+        contentColor = palette.onContainer,
+        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.24f)),
+        shadowElevation = 3.dp
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.background(Brush.linearGradient(listOf(container, palette.accent.copy(alpha = 0.14f), container)))) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("СЕЙЧАС", style = MaterialTheme.typography.labelLarge, color = palette.onContainer.copy(alpha = 0.74f), letterSpacing = 1.4.sp)
+                    Text(LocalDate.now().format(DateTimeFormatter.ofPattern("d MMMM", Locale("ru"))), style = MaterialTheme.typography.labelMedium, color = palette.onContainer.copy(alpha = 0.72f))
+                }
+                Text(state.title, style = MaterialTheme.typography.headlineMedium, color = palette.onContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (state.detail.isNotBlank()) Text(state.detail, style = MaterialTheme.typography.titleMedium, color = palette.onContainer.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                state.current?.takeIf { state.mood != Mood.DONE }?.let { RoomBadge("ТВОЙ КАБИНЕТ", it.lesson.room.ifBlank { "—" }, palette) }
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(state.timer, modifier = Modifier.graphicsLayer(scaleX = scale, scaleY = scale), style = MaterialTheme.typography.displayLarge, color = palette.accent, fontWeight = FontWeight.Black)
+                    Text(state.timerCaption, style = MaterialTheme.typography.labelLarge, color = palette.onContainer.copy(alpha = 0.78f))
+                    if (state.durationMinutes > 0) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 8.dp).clip(CircleShape)
+                                .clickable { showElapsed = !showElapsed }
+                                .padding(vertical = 4.dp)
+                                .semantics { contentDescription = "Переключить подпись индикатора времени" },
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(if (showElapsed) "ПРОШЛО ${state.elapsedMinutes} МИН" else "ОСТАЛОСЬ ${ceil(state.durationMinutes * (1f - state.progress)).toInt()} МИН", style = MaterialTheme.typography.labelSmall, color = palette.onContainer.copy(alpha = 0.76f))
+                            Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = palette.onContainer)
+                        }
+                        LinearProgressIndicator(
+                            progress = { progress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+                            color = palette.accent,
+                            trackColor = palette.onContainer.copy(alpha = 0.15f)
+                        )
+                    }
+                }
+                state.warning?.let { WarningBadge(it, palette) }
+                NextCard(state, palette)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoomBadge(label: String, room: String, palette: HeroPalette) {
+    Surface(color = palette.onContainer.copy(alpha = 0.09f), shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.18f))) {
+        Row(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = palette.onContainer.copy(alpha = 0.7f), letterSpacing = 0.7.sp)
+            Text(room, style = MaterialTheme.typography.titleLarge, color = palette.onContainer, fontWeight = FontWeight.ExtraBold)
+        }
+    }
+}
+
+@Composable
+private fun WarningBadge(text: String, palette: HeroPalette) {
+    Surface(color = palette.accent.copy(alpha = 0.14f), contentColor = palette.accent, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.35f))) {
+        Text(text, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = palette.accent, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.45.sp)
+    }
+}
+
+@Composable
+private fun NextCard(state: HeroState, palette: HeroPalette) {
+    val next = state.next
+    Surface(color = palette.onContainer.copy(alpha = 0.075f), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, palette.onContainer.copy(alpha = 0.08f))) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("ДАЛЬШЕ", fontSize = 9.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("ДАЛЬШЕ", style = MaterialTheme.typography.labelSmall, color = palette.onContainer.copy(alpha = 0.68f), letterSpacing = 1.3.sp)
                 Text(
                     when {
                         next != null -> "${next.index + 1} урок · ${next.lesson.subject}"
                         state.mood == Mood.SUNDAY -> "Понедельник"
-                        else -> "Домой! Уроков больше нет"
+                        else -> "Уроков больше нет"
                     },
-                    modifier = Modifier.padding(top = 4.dp),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface
+                    modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall, color = palette.onContainer,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-                if (next != null) Text("Начало в ${next.slot.startText}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (next != null) Text("Начало в ${next.slot.startText}", style = MaterialTheme.typography.bodySmall, color = palette.onContainer.copy(alpha = 0.72f))
             }
-            Text("→", fontSize = 20.sp, color = accent, modifier = Modifier.padding(horizontal = 7.dp))
+            Text("→", style = MaterialTheme.typography.headlineSmall, color = palette.accent, modifier = Modifier.padding(horizontal = 8.dp))
             Column(horizontalAlignment = Alignment.End) {
-                Text(if (next == null) "КАБИНЕТ" else "СЛЕДУЮЩИЙ КАБИНЕТ", fontSize = 8.sp, letterSpacing = 0.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    next?.lesson?.room?.ifBlank { "—" } ?: if (state.mood == Mood.SUNDAY) "—" else "⌂",
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Black,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
-                )
+                Text("КАБИНЕТ", style = MaterialTheme.typography.labelSmall, color = palette.onContainer.copy(alpha = 0.68f))
+                Text(next?.lesson?.room?.ifBlank { "—" } ?: if (state.mood == Mood.SUNDAY) "—" else "⌂", style = MaterialTheme.typography.titleLarge, color = palette.onContainer, fontWeight = FontWeight.Black, maxLines = 1)
             }
         }
     }
 }
 
 @Composable
-private fun DayScheduleList(data: ScheduleData, day: Int, nowMillis: Long) {
-    val lessons = scheduledLessons(data, day)
+private fun DayScheduleCard(data: ScheduleData, day: Int, lessons: List<LessonAt>, highlights: Highlights, onSettings: () -> Unit) {
     if (lessons.isEmpty()) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(19.dp)) {
-            Column(Modifier.fillMaxWidth().padding(23.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("На этот день уроков нет", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                Text("Добавь постоянное расписание в настройках или примени пресет.", modifier = Modifier.padding(top = 5.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Card(
+            onClick = onSettings,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 30.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(23.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Этот день пока свободен", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text("Нажми, чтобы заполнить расписание или применить пресет", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         return
     }
-    val today = currentDayIndex()
-    val now = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMillis), ZoneId.systemDefault())
-    val minuteNow = now.hour * 60 + now.minute + now.second / 60f
-    val active = if (day == today && today in 0..5) lessons.firstOrNull { minuteNow >= it.slot.start && minuteNow < it.slot.end } else null
-    val next = if (day == today && today in 0..5 && active == null) lessons.firstOrNull { it.slot.start > minuteNow } else null
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         lessons.forEachIndexed { position, item ->
             if (position > 0) {
                 val gap = item.slot.start - lessons[position - 1].slot.end
                 if (gap > 0) BreakDivider(gap)
             }
-            val isActive = active?.index == item.index
-            val isNext = next?.index == item.index
-            val replacement = data.overrides[day]?.containsKey(item.index) == true
-            LessonCard(item, isActive, isNext, replacement)
+            LessonCard(
+                item = item,
+                isCurrent = highlights.active == item.index,
+                isNext = highlights.next == item.index,
+                isReplacement = data.overrides[day]?.containsKey(item.index) == true
+            )
         }
     }
 }
 
 @Composable
 private fun BreakDivider(minutes: Int) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-        Text("Перемена $minutes мин", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = CircleShape) {
+            Text("ПАУЗА · $minutes МИН", modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 0.35.sp)
+        }
+        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
 @Composable
-private fun LessonCard(item: LessonAt, active: Boolean, next: Boolean, replacement: Boolean) {
-    val borderColor = when {
-        active -> MaterialTheme.colorScheme.primary
-        next -> MaterialTheme.colorScheme.secondary
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
+private fun LessonCard(item: LessonAt, isCurrent: Boolean, isNext: Boolean, isReplacement: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val selected = isCurrent || isNext
+    val background = when {
+        isCurrent -> scheme.primaryContainer
+        isNext -> scheme.secondaryContainer
+        else -> scheme.surfaceContainerLow
     }
-    val cardColor = when {
-        active -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.64f)
-        next -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.56f)
-        else -> MaterialTheme.colorScheme.surface
+    val foreground = when {
+        isCurrent -> scheme.onPrimaryContainer
+        isNext -> scheme.onSecondaryContainer
+        else -> scheme.onSurface
     }
-    Card(
-        modifier = Modifier.fillMaxWidth().border(1.dp, borderColor, RoundedCornerShape(17.dp)),
-        shape = RoundedCornerShape(17.dp),
-        colors = CardDefaults.cardColors(containerColor = cardColor)
+    val accent = when {
+        isCurrent -> scheme.primary
+        isNext -> scheme.secondary
+        else -> scheme.outline
+    }
+    val corner by animateDpAsState(if (selected) 26.dp else 18.dp, spring(dampingRatio = 0.72f), label = "lesson-corner-${item.index}")
+    val shape = RoundedCornerShape(topStart = corner, topEnd = 18.dp, bottomEnd = corner, bottomStart = 18.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = background,
+        contentColor = foreground,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, accent.copy(alpha = if (selected) 0.55f else 0.16f)),
+        shadowElevation = if (isCurrent) 2.dp else 0.dp
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = RoundedCornerShape(11.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), modifier = Modifier.size(38.dp)) {
-                Box(contentAlignment = Alignment.Center) { Text("${item.index + 1}", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(shape = RoundedCornerShape(15.dp), color = accent.copy(alpha = 0.14f), modifier = Modifier.size(43.dp)) {
+                Box(contentAlignment = Alignment.Center) { Text("${item.index + 1}", style = MaterialTheme.typography.titleMedium, color = accent, fontWeight = FontWeight.Black) }
             }
-            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                Text("${item.slot.startText} – ${item.slot.endText}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(item.lesson.subject, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(top = 3.dp)) {
-                    if (replacement) MiniTag("Замена", Color(0xFFFFC857))
-                    if (active) MiniTag("СЕЙЧАС", MaterialTheme.colorScheme.primary)
-                    if (next) MiniTag("ДАЛЬШЕ", MaterialTheme.colorScheme.secondary)
+            Column(Modifier.weight(1f).padding(start = 11.dp)) {
+                Text("${item.slot.startText} – ${item.slot.endText}", style = MaterialTheme.typography.labelMedium, color = foreground.copy(alpha = 0.68f))
+                Text(item.lesson.subject, style = MaterialTheme.typography.titleSmall, color = foreground, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(top = 5.dp)) {
+                    if (isReplacement) SemanticTag("ЗАМЕНА", scheme.tertiaryContainer, scheme.onTertiaryContainer)
+                    if (isCurrent) SemanticTag("СЕЙЧАС", scheme.primary, scheme.onPrimary)
+                    if (isNext) SemanticTag("ДАЛЬШЕ", scheme.secondary, scheme.onSecondary)
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text("КАБИНЕТ", fontSize = 8.sp, letterSpacing = 0.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(item.lesson.room.ifBlank { "—" }, fontSize = 18.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                Text("КАБИНЕТ", style = MaterialTheme.typography.labelSmall, color = foreground.copy(alpha = 0.62f))
+                Text(item.lesson.room.ifBlank { "—" }, style = MaterialTheme.typography.titleLarge, color = foreground, fontWeight = FontWeight.Black, maxLines = 1)
             }
         }
     }
 }
 
 @Composable
-private fun MiniTag(text: String, color: Color) {
-    Surface(color = color.copy(alpha = 0.13f), shape = RoundedCornerShape(20.dp)) {
-        Text(text, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 8.sp, fontWeight = FontWeight.ExtraBold, color = color)
+private fun SemanticTag(label: String, container: Color, onContainer: Color) {
+    Surface(color = container, contentColor = onContainer, shape = CircleShape) {
+        Text(label, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall, color = onContainer, fontWeight = FontWeight.Bold, fontSize = 8.sp)
     }
 }
 
 @Composable
-private fun ScheduleEditorDialog(
+private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        NavigationBarItem(
+            selected = screen == Screen.HOME,
+            onClick = { onNavigate(Screen.HOME) },
+            icon = { Text("◷", color = if (screen == Screen.HOME) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp) },
+            label = { Text("Сегодня", color = if (screen == Screen.HOME) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant) },
+            colors = androidx.compose.material3.NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.secondaryContainer)
+        )
+        NavigationBarItem(
+            selected = screen == Screen.SETTINGS,
+            onClick = { onNavigate(Screen.SETTINGS) },
+            icon = { Text("✳", color = if (screen == Screen.SETTINGS) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 19.sp) },
+            label = { Text("Настроить", color = if (screen == Screen.SETTINGS) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant) },
+            colors = androidx.compose.material3.NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.secondaryContainer)
+        )
+    }
+}
+
+@Composable
+private fun SettingsScreen(
     data: ScheduleData,
     initialDay: Int,
-    onDismiss: () -> Unit,
-    onSaveWeek: (Int, List<Lesson>) -> Unit,
-    onSaveBase: (Int, List<Lesson>) -> Unit,
-    onResetDay: (Int) -> Unit,
-    onResetWeek: () -> Unit,
-    onApplyPreset: (SchedulePreset) -> Unit,
-    onSavePreset: (String) -> String,
-    onDeletePreset: (String) -> Unit
+    onBack: () -> Unit,
+    onNavigate: (Screen) -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    onSave: (ScheduleData) -> Unit,
+    onMessage: (String) -> Unit
 ) {
     var day by remember { mutableIntStateOf(initialDay) }
-    var slots by remember(day, data) { mutableStateOf(effectiveDay(data, day)) }
+    var draft by remember(day, data) { mutableStateOf(effectiveDay(data, day)) }
     var selectedPresetId by remember { mutableStateOf(Timetable.builtInPresets.first().id) }
-    var presetMenu by remember { mutableStateOf(false) }
-    var pendingAction by remember { mutableStateOf<String?>(null) }
-    var nameDialog by remember { mutableStateOf(false) }
+    var presetMenuExpanded by remember { mutableStateOf(false) }
+    var dialogMode by remember { mutableStateOf<EditorDialogMode?>(null) }
     var presetName by remember { mutableStateOf("") }
-    var pendingDeleteId by remember { mutableStateOf<String?>(null) }
-    val allPresets = Timetable.builtInPresets + data.savedPresets
-    val selectedPreset = allPresets.firstOrNull { it.id == selectedPresetId } ?: allPresets.first()
+    val presets = remember(data.savedPresets) { Timetable.builtInPresets + data.savedPresets }
+    val selectedPreset = presets.firstOrNull { it.id == selectedPresetId } ?: presets.first()
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(max = 780.dp),
-            shape = RoundedCornerShape(25.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 4.dp
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            HeaderAction("‹", "Назад", onBack)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Text("Настройки", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text("Обычное расписание и замены", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            HeaderAction("⇩", "Экспорт JSON", onExport)
+            HeaderAction("⇧", "Импорт JSON", onImport)
+        }
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, top = 3.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Настроить расписание", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("Пустой предмет отменяет урок", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            item(key = "schedule-intro") {
+                SectionHeading("Заполни неделю", "Пустой предмет означает, что урока нет")
+            }
+            item(key = "day-picker") {
+                DaySelector(day, onSelect = { day = it; draft = effectiveDay(data, it) })
+            }
+            item(key = "preset-panel") {
+                PresetPanel(
+                    presets = presets,
+                    selectedPreset = selectedPreset,
+                    expanded = presetMenuExpanded,
+                    onExpand = { presetMenuExpanded = true },
+                    onDismiss = { presetMenuExpanded = false },
+                    onSelect = { selectedPresetId = it.id; presetMenuExpanded = false },
+                    onApply = { dialogMode = EditorDialogMode.APPLY_PRESET },
+                    onSave = { presetName = ""; dialogMode = EditorDialogMode.SAVE_PRESET },
+                    onDelete = { dialogMode = EditorDialogMode.DELETE_PRESET },
+                    canDelete = data.savedPresets.any { it.id == selectedPreset.id }
+                )
+            }
+            item(key = "editing-day-label") {
+                Text(Timetable.dayLong[day], style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            }
+            items(7, key = { "slot-$day-$it" }) { index ->
+                LessonEditorRow(index = index, value = draft[index], onChange = { updated ->
+                    draft = draft.toMutableList().also { it[index] = updated }
+                })
+            }
+            item(key = "editor-help") {
+                Text("Для разовой правки сохраняй только этот день на неделю. В понедельник замены очистятся сами.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            item(key = "save-base") {
+                Button(onClick = {
+                    val rows = data.baseSchedule.toMutableList()
+                    rows[day] = draft.map { it.normalized() }
+                    val changes = data.overrides[day]?.toMutableMap() ?: mutableMapOf()
+                    changes.entries.removeAll { (slot, value) -> (value ?: Lesson()) == rows[day][slot] }
+                    val allChanges = data.overrides.toMutableMap()
+                    if (changes.isEmpty()) allChanges.remove(day) else allChanges[day] = changes
+                    onSave(data.copy(baseSchedule = rows, overrides = allChanges))
+                    onMessage("Обычное расписание сохранено")
+                }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 15.dp)) {
+                    Text("Сохранить этот день постоянно", color = MaterialTheme.colorScheme.onPrimary)
+                }
+            }
+            item(key = "save-week") {
+                OutlinedButton(onClick = {
+                    val dayChanges = mutableMapOf<Int, Lesson?>()
+                    for (slot in 0..6) {
+                        val clean = draft[slot].normalized()
+                        if (clean != data.baseSchedule[day][slot]) dayChanges[slot] = if (clean.subject.isBlank()) null else clean
                     }
-                    TextButton(onClick = onDismiss) { Text("Закрыть") }
+                    val allChanges = data.overrides.toMutableMap()
+                    if (dayChanges.isEmpty()) allChanges.remove(day) else allChanges[day] = dayChanges
+                    onSave(data.copy(overrideWeekId = ScheduleCodec.currentWeekId(), overrides = allChanges))
+                    onMessage("Изменения действуют только до конца этой недели")
+                }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 14.dp)) {
+                    Text("Сохранить только на эту неделю", color = MaterialTheme.colorScheme.primary)
                 }
-
-                Text("ПРЕСЕТЫ", fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Box {
-                    OutlinedButton(onClick = { presetMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(selectedPreset.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("⌄")
+            }
+            item(key = "reset-actions") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onSave(data.copy(overrides = data.overrides - day)); draft = effectiveDay(data.copy(overrides = data.overrides - day), day); onMessage("Замены дня сброшены") }, modifier = Modifier.weight(1f)) {
+                        Text("Сбросить день", color = MaterialTheme.colorScheme.error)
                     }
-                    androidx.compose.material3.DropdownMenu(expanded = presetMenu, onDismissRequest = { presetMenu = false }) {
-                        allPresets.forEach { preset ->
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(preset.name + if (preset.id in data.savedPresets.map { it.id }) " · мой" else " · встроенный") },
-                                onClick = { selectedPresetId = preset.id; presetMenu = false }
-                            )
-                        }
+                    OutlinedButton(onClick = { dialogMode = EditorDialogMode.RESET_WEEK }, modifier = Modifier.weight(1f)) {
+                        Text("Сбросить неделю", color = MaterialTheme.colorScheme.error)
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(onClick = { pendingAction = "apply" }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) { Text("Применить", fontSize = 11.sp) }
-                    OutlinedButton(onClick = { presetName = ""; nameDialog = true }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) { Text("Сохранить пресет", fontSize = 11.sp) }
-                }
-                if (selectedPreset.id in data.savedPresets.map { it.id }) {
-                    TextButton(onClick = { pendingDeleteId = selectedPreset.id }, modifier = Modifier.align(Alignment.End)) { Text("Удалить выбранный пресет", color = MaterialTheme.colorScheme.error) }
-                }
-                Text("Применение заменит обычное расписание целиком и сбросит недельные замены.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                HorizontalDivider()
-
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Timetable.dayShort.forEachIndexed { index, label ->
-                        FilterChip(selected = day == index, onClick = { day = index; slots = effectiveDay(data, index) }, label = { Text(label) })
-                    }
-                }
-                Text(Timetable.dayLong[day], style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                for (index in 0..6) {
-                    val slot = Timetable.slots[index]
-                    val lesson = slots[index]
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)), shape = RoundedCornerShape(15.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("${index + 1} урок · ${slot.startText} – ${slot.endText}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(
-                                    value = lesson.subject,
-                                    onValueChange = { value -> slots = slots.toMutableList().also { it[index] = lesson.copy(subject = value.take(100)) } },
-                                    modifier = Modifier.weight(0.69f),
-                                    label = { Text("Предмет") },
-                                    singleLine = true
-                                )
-                                OutlinedTextField(
-                                    value = lesson.room,
-                                    onValueChange = { value -> slots = slots.toMutableList().also { it[index] = lesson.copy(room = value.take(50)) } },
-                                    modifier = Modifier.weight(0.31f),
-                                    label = { Text("Кабинет") },
-                                    singleLine = true
-                                )
-                            }
-                        }
-                    }
-                }
-                Text("Сохраняй обычные дни постоянно, а разовую правку — только до конца текущей недели.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { onSaveBase(day, slots) }, modifier = Modifier.fillMaxWidth()) { Text("Сохранить этот день постоянно") }
-                OutlinedButton(onClick = { onSaveWeek(day, slots) }, modifier = Modifier.fillMaxWidth()) { Text("Сохранить только на эту неделю") }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onResetDay(day) }, modifier = Modifier.weight(1f)) { Text("Сбросить день", fontSize = 11.sp) }
-                    OutlinedButton(onClick = { pendingAction = "resetWeek" }, modifier = Modifier.weight(1f)) { Text("Сбросить неделю", fontSize = 11.sp) }
                 }
             }
         }
+        AppNavigationBar(Screen.SETTINGS, onNavigate)
     }
 
-    if (pendingAction != null) {
-        val action = pendingAction
-        AlertDialog(
-            onDismissRequest = { pendingAction = null },
-            title = { Text(if (action == "apply") "Применить пресет?" else "Сбросить замены недели?") },
-            text = { Text(if (action == "apply") "Обычное расписание будет заменено на «${selectedPreset.name}», текущие недельные изменения будут сброшены." else "Все временные изменения этой недели будут удалены. Постоянное расписание останется.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (action == "apply") onApplyPreset(selectedPreset) else onResetWeek()
-                    pendingAction = null
-                }) { Text(if (action == "apply") "Применить" else "Сбросить") }
-            },
-            dismissButton = { TextButton(onClick = { pendingAction = null }) { Text("Отмена") } }
-        )
-    }
-
-    if (nameDialog) {
-        AlertDialog(
-            onDismissRequest = { nameDialog = false },
-            title = { Text("Новый пресет") },
-            text = { OutlinedTextField(value = presetName, onValueChange = { presetName = it.take(50) }, label = { Text("Название") }, singleLine = true) },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (presetName.isNotBlank()) selectedPresetId = onSavePreset(presetName.trim())
-                    nameDialog = false
-                }, enabled = presetName.isNotBlank()) { Text("Сохранить") }
-            },
-            dismissButton = { TextButton(onClick = { nameDialog = false }) { Text("Отмена") } }
-        )
-    }
-
-    if (pendingDeleteId != null) {
-        val deleteId = pendingDeleteId
-        AlertDialog(
-            onDismissRequest = { pendingDeleteId = null },
-            title = { Text("Удалить пресет?") },
-            text = { Text("«${selectedPreset.name}» будет удалён.") },
-            confirmButton = {
-                TextButton(onClick = { deleteId?.let(onDeletePreset); pendingDeleteId = null; selectedPresetId = Timetable.builtInPresets.first().id }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { pendingDeleteId = null }) { Text("Отмена") } }
-        )
+    dialogMode?.let { mode ->
+        when (mode) {
+            EditorDialogMode.SAVE_PRESET -> AlertDialog(
+                onDismissRequest = { dialogMode = null },
+                title = { Text("Сохранить пресет", color = MaterialTheme.colorScheme.onSurface) },
+                text = {
+                    OutlinedTextField(value = presetName, onValueChange = { presetName = it.take(50) }, label = { Text("Название", color = MaterialTheme.colorScheme.onSurfaceVariant) }, singleLine = true)
+                },
+                confirmButton = {
+                    TextButton(enabled = presetName.isNotBlank(), onClick = {
+                        val saved = SchedulePreset(UUID.randomUUID().toString(), presetName.trim(), data.baseSchedule)
+                        onSave(data.copy(savedPresets = data.savedPresets + saved))
+                        selectedPresetId = saved.id
+                        dialogMode = null
+                        onMessage("Пресет сохранён")
+                    }) { Text("Сохранить", color = MaterialTheme.colorScheme.primary) }
+                },
+                dismissButton = { TextButton(onClick = { dialogMode = null }) { Text("Отмена", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+            )
+            EditorDialogMode.APPLY_PRESET -> AlertDialog(
+                onDismissRequest = { dialogMode = null },
+                title = { Text("Применить пресет?", color = MaterialTheme.colorScheme.onSurface) },
+                text = { Text("Обычная неделя заменится на «${selectedPreset.name}», недельные изменения будут сброшены.", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        onSave(data.copy(baseSchedule = selectedPreset.schedule, overrideWeekId = ScheduleCodec.currentWeekId(), overrides = emptyMap()))
+                        dialogMode = null
+                        onMessage("Пресет применён")
+                    }) { Text("Применить", color = MaterialTheme.colorScheme.primary) }
+                },
+                dismissButton = { TextButton(onClick = { dialogMode = null }) { Text("Отмена", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+            )
+            EditorDialogMode.DELETE_PRESET -> AlertDialog(
+                onDismissRequest = { dialogMode = null },
+                title = { Text("Удалить пресет?", color = MaterialTheme.colorScheme.onSurface) },
+                text = { Text("«${selectedPreset.name}» будет удалён.", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        onSave(data.copy(savedPresets = data.savedPresets.filterNot { it.id == selectedPreset.id }))
+                        selectedPresetId = Timetable.builtInPresets.first().id
+                        dialogMode = null
+                        onMessage("Пресет удалён")
+                    }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = { TextButton(onClick = { dialogMode = null }) { Text("Отмена", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+            )
+            EditorDialogMode.RESET_WEEK -> AlertDialog(
+                onDismissRequest = { dialogMode = null },
+                title = { Text("Сбросить замены недели?", color = MaterialTheme.colorScheme.onSurface) },
+                text = { Text("Постоянное расписание останется без изменений.", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        onSave(data.copy(overrideWeekId = ScheduleCodec.currentWeekId(), overrides = emptyMap()))
+                        draft = effectiveDay(data.copy(overrides = emptyMap()), day)
+                        dialogMode = null
+                        onMessage("Все замены недели сброшены")
+                    }) { Text("Сбросить", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = { TextButton(onClick = { dialogMode = null }) { Text("Отмена", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+            )
+        }
     }
 }
+
+private enum class EditorDialogMode { SAVE_PRESET, APPLY_PRESET, DELETE_PRESET, RESET_WEEK }
+
+@Composable
+private fun PresetPanel(
+    presets: List<SchedulePreset>,
+    selectedPreset: SchedulePreset,
+    expanded: Boolean,
+    onExpand: () -> Unit,
+    onDismiss: () -> Unit,
+    onSelect: (SchedulePreset) -> Unit,
+    onApply: () -> Unit,
+    onSave: () -> Unit,
+    onDelete: () -> Unit,
+    canDelete: Boolean
+) {
+    Card(
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 18.dp, bottomEnd = 28.dp, bottomStart = 18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("ПРЕСЕТЫ", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onTertiaryContainer, letterSpacing = 1.4.sp)
+            Box {
+                FilledTonalButton(onClick = onExpand, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface)) {
+                    Text(selectedPreset.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                    Text("⌄", color = MaterialTheme.colorScheme.primary)
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+                    presets.forEach { preset ->
+                        DropdownMenuItem(
+                            text = { Text(preset.name, color = MaterialTheme.colorScheme.onSurface) },
+                            onClick = { onSelect(preset) }
+                        )
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onApply, modifier = Modifier.weight(1f)) { Text("Применить", color = MaterialTheme.colorScheme.onPrimary) }
+                OutlinedButton(onClick = onSave, modifier = Modifier.weight(1f)) { Text("Сохранить пресет", color = MaterialTheme.colorScheme.onTertiaryContainer) }
+            }
+            if (canDelete) TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.End)) { Text("Удалить мой пресет", color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+@Composable
+private fun LessonEditorRow(index: Int, value: Lesson, onChange: (Lesson) -> Unit) {
+    Card(
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 17.dp, bottomEnd = 24.dp, bottomStart = 17.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                    Text("${index + 1}", modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                }
+                Text("${Timetable.slots[index].startText} – ${Timetable.slots[index].endText}", modifier = Modifier.padding(start = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            OutlinedTextField(
+                value = value.subject,
+                onValueChange = { onChange(value.copy(subject = it.take(100))) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Предмет", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp)
+            )
+            OutlinedTextField(
+                value = value.room,
+                onValueChange = { onChange(value.copy(room = it.take(50))) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Кабинет", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp)
+            )
+        }
+    }
+}
+
+private fun Lesson.normalized(): Lesson = if (subject.isBlank()) Lesson() else copy(subject = subject.trim(), room = room.trim())
