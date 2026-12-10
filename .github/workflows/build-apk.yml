@@ -1,4 +1,4 @@
-name: Build Debug APK and refresh latest release
+name: Build Release APK and refresh latest release
 
 on:
   push:
@@ -53,12 +53,12 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest
 
-      - name: Build debug APK
+      - name: Build optimized release APK
         env:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleDebug -PupdateBuildId="${GITHUB_SHA}"
+        run: ./gradlew --no-daemon assembleRelease -PupdateBuildId="${GITHUB_SHA}"
 
       - name: Move the mutable latest tag to this commit
         run: git push --force origin "${GITHUB_SHA}:refs/tags/latest"
@@ -73,13 +73,13 @@ jobs:
             Automatically rebuilt from commit `${{ github.sha }}`.
 
             App version remains `1.0`; the updater compares the embedded build ID with this release commit.
-            Download `app-debug.apk`. It is the requested debug-variant APK signed with the repository's persistent update key.
-          files: app/build/outputs/apk/debug/app-debug.apk
+            Download `app-release.apk`. It is the optimized release-variant APK signed with the repository's persistent update key.
+          files: app/build/outputs/apk/release/app-release.apk
           overwrite_files: true
           fail_on_unmatched_files: true
           make_latest: true
 
-      - name: Remove superseded release APK asset
+      - name: Remove superseded debug APK asset
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release delete-asset latest app-release.apk --yes || true
+        run: gh release delete-asset latest app-debug.apk --yes || true

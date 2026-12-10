@@ -67,7 +67,7 @@ internal object AppUpdater {
             val apkUrl = (0 until asset.length()).asSequence()
                 .map { asset.optJSONObject(it) }
                 .filterNotNull()
-                .firstOrNull { it.optString("name") == "app-debug.apk" }
+                .firstOrNull { it.optString("name") == "app-release.apk" }
                 ?.optString("browser_download_url")
                 ?.takeIf { it.startsWith("https://") }
                 ?: return null
