@@ -11,6 +11,7 @@ A native Android school timetable built with Kotlin, Jetpack Compose, and Materi
 - Built-in timetable template labelled **Готовый шаблон** (stable internal preset ID) and user-created reusable presets.
 - JSON import/export through Android's system document picker. Imports are validated and require confirmation before replacing local data.
 - Schedule snapshots are persisted through one serialized, latest-state-wins writer; load and write failures are reported instead of silently resetting data.
+- Built-in rotating diagnostics log app lifecycle, updater results, and uncaught crash stacks. Export them from **Settings → Diagnostics**; timetable and backup contents are excluded.
 - System light/dark theme, safe status/navigation-bar insets, and adaptive neon-violet clock launcher icon.
 - Settings data and JSON backup serialization run off the main thread; the editor uses a lazy list.
 - Mandatory GitHub update check when the app opens, then every 10 seconds while it remains in the foreground. No checks run while the app is in the background or closed. CI publishes a tiny update manifest to the latest release; new APKs are downloaded only when its build ID changes. The foreground app opens Android's installer, where the user must confirm, and blocks the timetable until installation.

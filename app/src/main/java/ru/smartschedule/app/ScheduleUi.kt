@@ -297,7 +297,8 @@ internal fun ScheduleRoot(
     isAppInForeground: Boolean,
     onImportConsumed: () -> Unit,
     onExport: (String) -> Unit,
-    onImport: () -> Unit
+    onImport: () -> Unit,
+    onExportLogs: () -> Unit
 ) {
     val context = LocalContext.current.applicationContext
     var data by remember { mutableStateOf<ScheduleData?>(null) }
@@ -321,6 +322,7 @@ internal fun ScheduleRoot(
             scope = scope,
             writer = { snapshot -> ScheduleCodec.save(context, snapshot) },
             onError = { error ->
+                AppLogger.error("Schedule", "Persist failed", error)
                 scope.launch { snackbar.showSnackbar("Не удалось сохранить расписание: ${error.message ?: "ошибка записи"}") }
             }
         )
@@ -354,8 +356,10 @@ internal fun ScheduleRoot(
     }
     fun launchInstaller() {
         try {
+            AppLogger.info("Updater", "Launching Android package installer")
             AppUpdater.install(context, AppUpdater.cachedApk(context))
         } catch (error: Exception) {
+            AppLogger.error("Updater", "Could not open package installer", error)
             updateError = error.message ?: "Не удалось открыть системный установщик"
         }
     }
@@ -363,6 +367,7 @@ internal fun ScheduleRoot(
         try {
             AppUpdater.openInstallPermission(context)
         } catch (error: Exception) {
+            AppLogger.error("Updater", "Could not open install permission settings", error)
             updateError = error.message ?: "Не удалось открыть настройки установки"
         }
     }
@@ -372,8 +377,10 @@ internal fun ScheduleRoot(
         while (true) {
             updateCheckComplete = false
             updateError = null
+            AppLogger.info("Updater", "Foreground release check started")
             try {
                 val found = withContext(Dispatchers.IO) { AppUpdater.latest(context) }
+                AppLogger.info("Updater", if (found == null) "Installed build is current" else "New build ${found.buildId} found")
                 requiredUpdate = found
                 if (found == null) {
                     updateDownloaded = false
@@ -382,11 +389,13 @@ internal fun ScheduleRoot(
                     if (!updateDownloaded) {
                         updateWorking = true
                         try {
-                            withContext(Dispatchers.IO) { AppUpdater.download(context, found) }
-                            updateDownloaded = true
+                        withContext(Dispatchers.IO) { AppUpdater.download(context, found) }
+                        AppLogger.info("Updater", "APK download completed")
+                        updateDownloaded = true
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
+                            AppLogger.error("Updater", "APK download failed", error)
                             updateError = error.message ?: "Не удалось скачать APK"
                         } finally {
                             updateWorking = false
@@ -396,6 +405,7 @@ internal fun ScheduleRoot(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                AppLogger.error("Updater", "Release check failed", error)
                 updateError = error.message ?: "Не удалось проверить обновление"
             } finally {
                 updateCheckComplete = true
@@ -421,6 +431,7 @@ internal fun ScheduleRoot(
         try {
             data = withContext(Dispatchers.IO) { ScheduleCodec.load(context) }
         } catch (error: Exception) {
+            AppLogger.error("Schedule", "Failed to load saved schedule", error)
             loadError = error.message ?: "Не удалось прочитать сохранённое расписание"
         }
     }
@@ -492,6 +503,7 @@ internal fun ScheduleRoot(
                         onNavigate = { if (it == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5); screen = it },
                         onExport = { exportSchedule(currentData) },
                         onImport = ::requestImport,
+                        onExportLogs = onExportLogs,
                         onSave = { persist(it) },
                         onMessage = ::announce
                     )
@@ -1111,6 +1123,7 @@ private fun SettingsScreen(
     onNavigate: (Screen) -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
+    onExportLogs: () -> Unit,
     onSave: (ScheduleData) -> Unit,
     onMessage: (String) -> Unit
 ) {
@@ -1205,6 +1218,14 @@ private fun SettingsScreen(
                     }
                     OutlinedButton(onClick = { dialogMode = EditorDialogMode.RESET_WEEK }, modifier = Modifier.weight(1f)) {
                         Text("Сбросить неделю", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            item(key = "diagnostic-logs") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeading("Диагностика", "Журнал запуска и ошибок; расписание и резервные копии не записываются")
+                    OutlinedButton(onClick = onExportLogs, modifier = Modifier.fillMaxWidth()) {
+                        Text("Сохранить диагностический лог", color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }

@@ -37,6 +37,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val exportLogsLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val contents = AppLogger.exportText(this)
+            contentResolver.openOutputStream(uri)?.bufferedWriter(StandardCharsets.UTF_8)?.use { it.write(contents) }
+                ?: error("Не удалось открыть файл журнала")
+            Toast.makeText(this, "Диагностический лог сохранён", Toast.LENGTH_SHORT).show()
+        } catch (error: Exception) {
+            Toast.makeText(this, "Не удалось сохранить лог: ${error.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private val openBackupLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -51,16 +65,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        AppLogger.info("MainActivity", "onResume")
         isAppInForeground = true
     }
 
     override fun onPause() {
+        AppLogger.info("MainActivity", "onPause")
         isAppInForeground = false
         super.onPause()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLogger.info("MainActivity", "onCreate")
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = AndroidColor.TRANSPARENT
         window.navigationBarColor = AndroidColor.TRANSPARENT
@@ -84,6 +101,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onImport = {
                         openBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                    },
+                    onExportLogs = {
+                        exportLogsLauncher.launch("smart-school-schedule-diagnostics.txt")
                     }
                 )
             }
