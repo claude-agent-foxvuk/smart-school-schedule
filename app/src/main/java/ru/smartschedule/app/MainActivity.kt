@@ -30,7 +30,8 @@ class MainActivity : ComponentActivity() {
                 output.write(contents.toByteArray(StandardCharsets.UTF_8))
             } ?: error("Не удалось открыть файл для записи")
             Toast.makeText(this, "Резервная копия сохранена", Toast.LENGTH_SHORT).show()
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLogger.error("Backup", "Export failed", error)
             Toast.makeText(this, "Не удалось сохранить резервную копию", Toast.LENGTH_LONG).show()
         } finally {
             pendingBackupJson = null
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
                 ?: error("Не удалось открыть файл журнала")
             Toast.makeText(this, "Диагностический лог сохранён", Toast.LENGTH_SHORT).show()
         } catch (error: Exception) {
+            AppLogger.error("Diagnostics", "Log export failed", error)
             Toast.makeText(this, "Не удалось сохранить лог: ${error.message}", Toast.LENGTH_LONG).show()
         }
     }
@@ -58,7 +60,8 @@ class MainActivity : ComponentActivity() {
         try {
             importedBackup = contentResolver.openInputStream(uri)?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }
                 ?: error("Не удалось прочитать файл")
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLogger.error("Backup", "Import file read failed", error)
             Toast.makeText(this, "Не удалось прочитать файл резервной копии", Toast.LENGTH_LONG).show()
         }
     }

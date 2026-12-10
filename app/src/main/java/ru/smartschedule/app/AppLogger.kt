@@ -44,8 +44,26 @@ internal object AppLogger {
             Timetable and backup contents are not included.
 
         """.trimIndent()
+        return device + readAll(context)
+    }
+
+    fun readRecent(context: Context, maxChars: Int = 60_000): String {
+        val content = readAll(context)
+        return if (content.length <= maxChars) content else "(Showing the most recent $maxChars characters)\n" + content.takeLast(maxChars)
+    }
+
+    fun clear(context: Context) {
+        synchronized(lock) {
+            val file = logFile ?: File(File(context.filesDir, LOG_DIR), LOG_NAME)
+            file.delete()
+            File(file.parentFile, "$LOG_NAME.1").delete()
+        }
+        info("Diagnostics", "Log cleared by user")
+    }
+
+    private fun readAll(context: Context): String {
         val file = logFile ?: File(File(context.filesDir, LOG_DIR), LOG_NAME)
-        val content = synchronized(lock) {
+        return synchronized(lock) {
             try {
                 val previous = File(file.parentFile, "$LOG_NAME.1")
                 buildString {
@@ -56,7 +74,6 @@ internal object AppLogger {
                 "(Unable to read internal log: ${error.message})\n"
             }
         }
-        return device + content
     }
 
     private fun write(level: String, message: String, error: Throwable? = null) {

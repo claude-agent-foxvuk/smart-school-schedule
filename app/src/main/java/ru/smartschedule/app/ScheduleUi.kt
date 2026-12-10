@@ -31,12 +31,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -47,6 +50,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -87,6 +91,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -307,6 +314,7 @@ internal fun ScheduleRoot(
     var showImportPrompt by remember { mutableStateOf(false) }
     var pendingImport by remember { mutableStateOf<ScheduleData?>(null) }
     var updateCheckComplete by remember { mutableStateOf(false) }
+    var initialCheckComplete by remember { mutableStateOf(false) }
     var requiredUpdate by remember { mutableStateOf<AppUpdate?>(null) }
     var updateDownloaded by remember { mutableStateOf(false) }
     var updateWorking by remember { mutableStateOf(false) }
@@ -389,9 +397,9 @@ internal fun ScheduleRoot(
                     if (!updateDownloaded) {
                         updateWorking = true
                         try {
-                        withContext(Dispatchers.IO) { AppUpdater.download(context, found) }
-                        AppLogger.info("Updater", "APK download completed")
-                        updateDownloaded = true
+                            withContext(Dispatchers.IO) { AppUpdater.download(context, found) }
+                            AppLogger.info("Updater", "APK download completed")
+                            updateDownloaded = true
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -402,11 +410,13 @@ internal fun ScheduleRoot(
                         }
                     }
                 }
+                initialCheckComplete = true
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 AppLogger.error("Updater", "Release check failed", error)
                 updateError = error.message ?: "Не удалось проверить обновление"
+                initialCheckComplete = true
             } finally {
                 updateCheckComplete = true
             }
@@ -416,7 +426,7 @@ internal fun ScheduleRoot(
 
     LaunchedEffect(requiredUpdate?.buildId) { installerLaunched = false }
 
-    LaunchedEffect(requiredUpdate, updateDownloaded, isAppInForeground) {
+    LaunchedEffect(requiredUpdate, updateDownloaded, updateCheckComplete, isAppInForeground) {
         if (isAppInForeground && updateCheckComplete && requiredUpdate != null && updateDownloaded &&
             AppUpdater.canInstallPackages(context) && !installerLaunched
         ) {
@@ -457,7 +467,7 @@ internal fun ScheduleRoot(
         }
     }
     BackHandler(enabled = screen == Screen.SETTINGS) { screen = Screen.HOME }
-    BackHandler(enabled = !updateCheckComplete || requiredUpdate != null) { }
+    BackHandler(enabled = !initialCheckComplete || requiredUpdate != null) { }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         val currentData = data
@@ -559,7 +569,7 @@ internal fun ScheduleRoot(
             )
         }
         SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 8.dp))
-        if (!updateCheckComplete) {
+        if (!initialCheckComplete) {
             MandatoryUpdateGate(checking = true, onInstall = {}, onPermission = {}, onRetry = {})
         } else if (requiredUpdate != null) {
             MandatoryUpdateGate(
@@ -1133,8 +1143,19 @@ private fun SettingsScreen(
     var presetMenuExpanded by remember { mutableStateOf(false) }
     var dialogMode by remember { mutableStateOf<EditorDialogMode?>(null) }
     var presetName by remember { mutableStateOf("") }
+    var showLogViewer by remember { mutableStateOf(false) }
+    var showClearLogPrompt by remember { mutableStateOf(false) }
+    var logContent by remember { mutableStateOf("") }
+    var logFilter by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val presets = remember(data.savedPresets) { Timetable.builtInPresets + data.savedPresets }
     val selectedPreset = presets.firstOrNull { it.id == selectedPresetId } ?: presets.first()
+    val filteredLog = remember(logContent, logFilter) {
+        if (logFilter.isBlank()) logContent
+        else logContent.lineSequence().filter { it.contains(logFilter, ignoreCase = true) }.joinToString("\n")
+            .ifBlank { "Нет строк по фильтру «$logFilter»." }
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1223,7 +1244,11 @@ private fun SettingsScreen(
             }
             item(key = "diagnostic-logs") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionHeading("Диагностика", "Журнал запуска и ошибок; расписание и резервные копии не записываются")
+                    SectionHeading("Диагностика", "Журнал событий и падений; расписание и резервные копии не записываются")
+                    OutlinedButton(
+                        onClick = { logContent = AppLogger.readRecent(context); showLogViewer = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Просмотреть журнал", color = MaterialTheme.colorScheme.primary) }
                     OutlinedButton(onClick = onExportLogs, modifier = Modifier.fillMaxWidth()) {
                         Text("Сохранить диагностический лог", color = MaterialTheme.colorScheme.primary)
                     }
@@ -1231,6 +1256,71 @@ private fun SettingsScreen(
             }
         }
         AppNavigationBar(Screen.SETTINGS, onNavigate)
+    }
+
+    if (showLogViewer) {
+        Dialog(onDismissRequest = { showLogViewer = false }) {
+            Card(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 760.dp),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Диагностический журнал", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Последние строки; полная версия доступна через экспорт.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = logFilter,
+                        onValueChange = { logFilter = it.take(80) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Фильтр по тексту") },
+                        singleLine = true
+                    )
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 420.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp)
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                filteredLog,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(onClick = { logContent = AppLogger.readRecent(context) }) { Text("Обновить") }
+                        TextButton(onClick = { clipboardManager.setText(AnnotatedString(filteredLog)) }) { Text("Копировать") }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(onClick = onExportLogs) { Text("Экспорт .txt") }
+                        TextButton(onClick = { showClearLogPrompt = true }) { Text("Очистить журнал", color = MaterialTheme.colorScheme.error) }
+                        TextButton(onClick = { showLogViewer = false }) { Text("Закрыть") }
+                    }
+                }
+            }
+        }
+    }
+    if (showClearLogPrompt) {
+        AlertDialog(
+            onDismissRequest = { showClearLogPrompt = false },
+            title = { Text("Очистить диагностический журнал?", color = MaterialTheme.colorScheme.onSurface) },
+            text = { Text("Будут удалены сохранённые события и предыдущий журнал. Расписание не затрагивается.", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+            confirmButton = {
+                TextButton(onClick = {
+                    AppLogger.clear(context)
+                    logContent = AppLogger.readRecent(context)
+                    logFilter = ""
+                    showClearLogPrompt = false
+                }) { Text("Очистить", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearLogPrompt = false }) { Text("Отмена") }
+            }
+        )
     }
 
     dialogMode?.let { mode ->
