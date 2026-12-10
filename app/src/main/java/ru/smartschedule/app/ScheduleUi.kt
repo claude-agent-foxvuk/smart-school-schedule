@@ -632,33 +632,20 @@ private fun NextCard(state: HeroState, palette: HeroPalette) {
 }
 
 @Composable
-private fun DayScheduleCard(data: ScheduleData, day: Int, lessons: List<LessonAt>, highlights: Highlights, onSettings: () -> Unit) {
-    if (lessons.isEmpty()) {
-        Card(
-            onClick = onSettings,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 30.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+private fun EmptyScheduleCard(onSettings: () -> Unit) {
+    Card(
+        onClick = onSettings,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 30.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(23.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Column(Modifier.fillMaxWidth().padding(23.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Этот день пока свободен", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text("Нажми, чтобы заполнить расписание или применить пресет", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        lessons.forEachIndexed { position, item ->
-            if (position > 0) {
-                val gap = item.slot.start - lessons[position - 1].slot.end
-                if (gap > 0) BreakDivider(gap)
-            }
-            LessonCard(
-                item = item,
-                isCurrent = highlights.active == item.index,
-                isNext = highlights.next == item.index,
-                isReplacement = data.overrides[day]?.containsKey(item.index) == true
-            )
+            Text("Этот день пока свободен", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text("Нажми, чтобы заполнить расписание или применить пресет", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
