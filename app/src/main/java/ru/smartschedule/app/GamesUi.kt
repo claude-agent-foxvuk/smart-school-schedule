@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,7 +59,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
@@ -68,7 +73,8 @@ private enum class ArcadeGame(
 ) {
     SNAKE("Змейка", "Собирай точки и не врежься в себя", Color(0xFF43A875), "Аркада · управление стрелками"),
     TETRIS("Тетрис", "Собирай линии из падающих фигур", Color(0xFF7972DB), "Головоломка · поворот фигур"),
-    BLOCK_BLAST("Блок-бласт", "Заполняй ряды и столбцы блоками", Color(0xFFE58B59), "Пазл · ход за ходом")
+    BLOCK_BLAST("Блок-бласт", "Заполняй ряды и столбцы блоками", Color(0xFFE58B59), "Пазл · ход за ходом"),
+    DOODLE_JUMP("Doodle Jump", "Прыгай выше по платформам", Color(0xFF2A9DB3), "Аркада · веди пальцем влево и вправо")
 }
 
 @Composable
@@ -103,7 +109,7 @@ private fun GameCatalog(onPlay: (ArcadeGame) -> Unit) {
                 Text("Игры", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
             }
             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
-                Text("3 игры", modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.Bold)
+                Text("4 игры", modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.Bold)
             }
         }
         Text("Небольшая перемена — время сыграть партию", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -169,6 +175,14 @@ private fun GameArtwork(game: ArcadeGame, modifier: Modifier = Modifier) {
                     drawRoundRect(if (index % 3 == 0) game.accent else game.accent.copy(alpha = 0.72f), Offset(x * unit, y * unit), Size(unit * 0.86f, unit * 0.86f), CornerRadius(unit * 0.2f))
                 }
             }
+            ArcadeGame.DOODLE_JUMP -> {
+                listOf(1.2f, 2.4f, 4.0f, 5.3f).forEachIndexed { index, y ->
+                    drawRoundRect(game.accent.copy(alpha = 0.7f + (index % 2) * 0.1f), Offset((1.0f + (index % 2) * 2.2f) * unit, y * unit), Size(2.1f * unit, 0.42f * unit), CornerRadius(unit * 0.2f))
+                }
+                drawCircle(Color(0xFFFFD66B), 0.9f * unit, Offset(3.5f * unit, 3.25f * unit))
+                drawCircle(Color(0xFF243744), 0.12f * unit, Offset(3.25f * unit, 3.1f * unit))
+                drawCircle(Color(0xFF243744), 0.12f * unit, Offset(3.75f * unit, 3.1f * unit))
+            }
         }
     }
 }
@@ -179,6 +193,7 @@ private fun GameSession(game: ArcadeGame, onBack: () -> Unit) {
         ArcadeGame.SNAKE -> SnakeGame(onBack)
         ArcadeGame.TETRIS -> TetrisGame(onBack)
         ArcadeGame.BLOCK_BLAST -> BlockBlastGame(onBack)
+        ArcadeGame.DOODLE_JUMP -> DoodleJumpGame(onBack)
     }
 }
 
@@ -216,7 +231,7 @@ private fun ScoreBadge(score: Int) {
 }
 
 @Composable
-private fun GameBoardFrame(content: @Composable ColumnScope.() -> Unit) {
+private fun GameBoardFrame(content: @Composable BoxScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 18.dp, bottomEnd = 28.dp, bottomStart = 18.dp),
@@ -443,7 +458,7 @@ private fun TetrisGame(onBack: () -> Unit) {
         if (gameOver) Text("Стоп! Попробуй ещё раз", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.CenterHorizontally))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = { move(-1) }, modifier = Modifier.weight(1f)) { Text("←") }
-            FilledTonalButton(onClick = rotate, modifier = Modifier.weight(1f)) { Text("Повернуть") }
+            FilledTonalButton(onClick = { rotate() }, modifier = Modifier.weight(1f)) { Text("Повернуть") }
             FilledTonalButton(onClick = { move(1) }, modifier = Modifier.weight(1f)) { Text("→") }
         }
         Button(onClick = { hardDrop() }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = ArcadeGame.TETRIS.accent)) { Text("Сбросить фигуру", color = Color.White) }
@@ -596,5 +611,137 @@ private fun BlockBlastGame(onBack: () -> Unit) {
             hint = "Выбери фигуру и коснись поля"
         }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = ArcadeGame.BLOCK_BLAST.accent)) { Text("Новая партия", color = Color.White) }
         else Text("Коснись клетки поля, чтобы поставить выбранную фигуру", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+    }
+}
+
+private data class DoodlePlatform(val x: Float, val y: Float)
+
+private fun initialDoodlePlatforms() = listOf(
+    DoodlePlatform(0.50f, 0.80f),
+    DoodlePlatform(0.43f, 0.64f),
+    DoodlePlatform(0.58f, 0.48f),
+    DoodlePlatform(0.39f, 0.32f),
+    DoodlePlatform(0.55f, 0.16f),
+    DoodlePlatform(0.45f, 0.00f),
+    DoodlePlatform(0.60f, -0.16f)
+)
+
+@Composable
+private fun DoodleJumpGame(onBack: () -> Unit) {
+    var reset by remember { mutableIntStateOf(0) }
+    var playerX by remember { mutableFloatStateOf(0.50f) }
+    var targetX by remember { mutableFloatStateOf(0.50f) }
+    var playerY by remember { mutableFloatStateOf(0.67f) }
+    var velocityY by remember { mutableFloatStateOf(-1.15f) }
+    var cameraY by remember { mutableFloatStateOf(0f) }
+    var platforms by remember { mutableStateOf(initialDoodlePlatforms()) }
+    var score by remember { mutableIntStateOf(0) }
+    var gameOver by remember { mutableStateOf(false) }
+    val boardColors = MaterialTheme.colorScheme
+
+    LaunchedEffect(reset) {
+        playerX = 0.50f
+        targetX = 0.50f
+        playerY = 0.67f
+        velocityY = -1.15f
+        cameraY = 0f
+        platforms = initialDoodlePlatforms()
+        score = 0
+        gameOver = false
+        while (true) {
+            delay(16)
+            if (!gameOver) {
+                val step = 0.016f
+                val oldFoot = playerY + 0.035f
+                playerX += (targetX - playerX) * 0.16f
+                velocityY += 2.9f * step
+                playerY += velocityY * step
+                if (velocityY > 0f) {
+                    val landed = platforms.firstOrNull { platform ->
+                        oldFoot <= platform.y && playerY + 0.035f >= platform.y && abs(playerX - platform.x) < 0.15f
+                    }
+                    if (landed != null) {
+                        velocityY = -1.15f
+                        score += 20
+                    }
+                }
+                if (playerY - cameraY < 0.34f) cameraY = playerY - 0.34f
+                score = max(score, ((0.67f - playerY) * 1_000f).toInt().coerceAtLeast(0))
+                if (playerY - cameraY > 1.08f) gameOver = true
+
+                val kept = platforms.filter { it.y - cameraY < 1.15f }.toMutableList()
+                var highestY = kept.minOfOrNull { it.y } ?: playerY
+                var previousX = kept.minByOrNull { it.y }?.x ?: playerX
+                while (highestY - cameraY > -0.18f) {
+                    highestY -= 0.155f
+                    previousX = (previousX + Random.nextFloat() * 0.38f - 0.19f).coerceIn(0.14f, 0.86f)
+                    kept += DoodlePlatform(previousX, highestY)
+                }
+                platforms = kept
+            }
+        }
+    }
+
+    GameSessionColumn(ArcadeGame.DOODLE_JUMP, score, onBack) {
+        GameBoardFrame {
+            Canvas(
+                Modifier.fillMaxWidth().height(340.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(boardColors.surfaceContainer)
+                    .pointerInput(gameOver) {
+                        detectDragGestures { change, _ ->
+                            targetX = (change.position.x / size.width.toFloat()).coerceIn(0.08f, 0.92f)
+                        }
+                    }
+            ) {
+                val width = size.width
+                val height = size.height
+                for (index in 0 until 13) {
+                    val starX = ((index * 73 + 29) % 101) / 100f * width
+                    val starY = ((index * 47 + 13) % 97) / 100f * height
+                    drawCircle(boardColors.primary.copy(alpha = 0.14f), radius = 2.2f, center = Offset(starX, starY))
+                }
+                platforms.forEachIndexed { index, platform ->
+                    val screenY = platform.y - cameraY
+                    if (screenY in -0.06f..1.06f) {
+                        val platformWidth = width * 0.23f
+                        val platformHeight = max(7f, height * 0.022f)
+                        val left = platform.x * width - platformWidth / 2f
+                        drawRoundRect(
+                            color = if (index % 4 == 0) Color(0xFF55C794) else ArcadeGame.DOODLE_JUMP.accent,
+                            topLeft = Offset(left, screenY * height),
+                            size = Size(platformWidth, platformHeight),
+                            cornerRadius = CornerRadius(platformHeight / 2f)
+                        )
+                        drawRoundRect(
+                            Color.White.copy(alpha = 0.3f),
+                            topLeft = Offset(left + platformWidth * 0.12f, screenY * height + platformHeight * 0.16f),
+                            size = Size(platformWidth * 0.76f, platformHeight * 0.2f),
+                            cornerRadius = CornerRadius(platformHeight / 4f)
+                        )
+                    }
+                }
+                val center = Offset(playerX * width, (playerY - cameraY) * height)
+                val radius = min(width, height) * 0.045f
+                drawCircle(Color(0xFFFFD66B), radius, center)
+                drawCircle(Color.White, radius * 0.22f, Offset(center.x - radius * 0.28f, center.y - radius * 0.12f))
+                drawCircle(Color.White, radius * 0.22f, Offset(center.x + radius * 0.28f, center.y - radius * 0.12f))
+                drawCircle(Color(0xFF263642), radius * 0.095f, Offset(center.x - radius * 0.25f, center.y - radius * 0.1f))
+                drawCircle(Color(0xFF263642), radius * 0.095f, Offset(center.x + radius * 0.31f, center.y - radius * 0.1f))
+                drawRoundRect(Color(0xFFED8C53), Offset(center.x - radius * 0.62f, center.y + radius * 0.73f), Size(radius * 0.58f, radius * 0.28f), CornerRadius(radius * 0.12f))
+                drawRoundRect(Color(0xFFED8C53), Offset(center.x + radius * 0.08f, center.y + radius * 0.73f), Size(radius * 0.58f, radius * 0.28f), CornerRadius(radius * 0.12f))
+            }
+        }
+        if (gameOver) Text("Прыжок окончен · $score очков", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("Веди пальцем по полю — персонаж последует за ним", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FilledTonalButton(onClick = { targetX = (targetX - 0.16f).coerceAtLeast(0.08f) }, modifier = Modifier.weight(1f)) { Text("◀ Влево") }
+            FilledTonalButton(onClick = { targetX = (targetX + 0.16f).coerceAtMost(0.92f) }, modifier = Modifier.weight(1f)) { Text("Вправо ▶") }
+        }
+        if (gameOver) Button(
+            onClick = { reset++ },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = ArcadeGame.DOODLE_JUMP.accent)
+        ) { Text("Прыгнуть снова", color = Color.White) }
     }
 }
