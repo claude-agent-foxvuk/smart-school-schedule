@@ -3,10 +3,16 @@ package ru.smartschedule.app
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -98,6 +104,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.ceil
+import kotlin.math.sin
 
 private enum class Mood { LESSON, FREEDOM, BREAK, ALARM, CRITICAL, BEFORE, DONE, OFF, SUNDAY }
 private enum class Screen { HOME, SETTINGS }
@@ -512,7 +519,7 @@ private fun LiveHeroCard(data: ScheduleData) {
         }
     }
     val hero by remember(data) { derivedStateOf { computeHero(data, nowMillis) } }
-    HeroCard(hero)
+    HeroCard(hero, nowMillis)
 }
 
 @Composable
@@ -728,7 +735,7 @@ private fun DaySelector(selectedDay: Int, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-private fun HeroCard(state: HeroState) {
+private fun HeroCard(state: HeroState, nowMillis: Long) {
     val scheme = MaterialTheme.colorScheme
     val todayLabel = remember(LocalDate.now()) { LocalDate.now().format(HeroDateFormatter) }
     val palette = paletteFor(state.mood, scheme)
@@ -736,13 +743,26 @@ private fun HeroCard(state: HeroState) {
     val container by animateColorAsState(palette.container, spring(stiffness = Spring.StiffnessLow), label = "expressive-hero-color")
     val corner by animateDpAsState(if (isUrgent) 38.dp else 28.dp, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow), label = "expressive-hero-shape")
     val shape = RoundedCornerShape(topStart = corner, topEnd = 22.dp, bottomEnd = corner, bottomStart = 22.dp)
+    val infinite = rememberInfiniteTransition(label = "countdown-pulse")
+    val pulse by infinite.animateFloat(
+        1f,
+        1.045f,
+        infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pulse"
+    )
+    val secondsLeft = remember(state.timer) {
+        state.timer.split(':').takeIf { it.size == 2 }?.let { (minutes, seconds) ->
+            (minutes.toIntOrNull() ?: 0) * 60 + (seconds.toIntOrNull() ?: 0)
+        } ?: Int.MAX_VALUE
+    }
     val shouldPulse = state.mood == Mood.FREEDOM || isUrgent
-    val scale by animateFloatAsState(if (shouldPulse) 1.025f else 1f, spring(dampingRatio = 0.65f), label = "countdown-scale")
+    val scale by animateFloatAsState(if (shouldPulse) pulse else 1f, spring(dampingRatio = 0.65f), label = "countdown-scale")
+    val shake = if (state.mood == Mood.CRITICAL && secondsLeft in 1..30) (sin(nowMillis / 44.0) * 3.5).toFloat() else 0f
     var showElapsed by remember { mutableStateOf(false) }
     val progress by animateFloatAsState(state.progress, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow), label = "lesson-progress")
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().graphicsLayer(translationX = shake),
         shape = shape,
         color = container,
         contentColor = palette.onContainer,
