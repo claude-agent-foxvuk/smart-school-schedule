@@ -60,6 +60,10 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleRelease -PupdateBuildId="${GITHUB_SHA}"
 
+      - name: Write lightweight update manifest
+        run: |
+          printf '{"buildId":"%s","apkAsset":"app-release.apk","versionName":"1.0"}\n' "$GITHUB_SHA" > app/build/outputs/apk/release/update-manifest.json
+
       - name: Move the mutable latest tag to this commit
         run: git push --force origin "${GITHUB_SHA}:refs/tags/latest"
 
@@ -74,7 +78,9 @@ jobs:
 
             App version remains `1.0`; the updater compares the embedded build ID with this release commit.
             Download `app-release.apk`. It is a release-variant diagnostic APK with R8/resource shrinking disabled, signed with the repository's persistent update key.
-          files: app/build/outputs/apk/release/app-release.apk
+          files: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/release/update-manifest.json
           overwrite_files: true
           fail_on_unmatched_files: true
           make_latest: true

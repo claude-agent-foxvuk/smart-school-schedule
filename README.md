@@ -13,7 +13,7 @@ A native Android school timetable built with Kotlin, Jetpack Compose, and Materi
 - Schedule snapshots are persisted through one serialized, latest-state-wins writer; load and write failures are reported instead of silently resetting data.
 - System light/dark theme, safe status/navigation-bar insets, and adaptive neon-violet clock launcher icon.
 - Settings data and JSON backup serialization run off the main thread; the editor uses a lazy list.
-- Mandatory GitHub update check when the app opens or returns to the foreground. There is no periodic polling and no background check while the app is closed. New APKs are downloaded automatically; while the app is foregrounded it opens Android's installer, where the user must confirm. A blocking screen keeps the timetable closed until the update is installed.
+- Mandatory GitHub update check when the app opens, then every 10 seconds while it remains in the foreground. No checks run while the app is in the background or closed. CI publishes a tiny update manifest to the latest release; new APKs are downloaded only when its build ID changes. The foreground app opens Android's installer, where the user must confirm, and blocks the timetable until installation.
 
 **Android installation limits:** Android owns APK installation. The app can open the system installer but cannot silently approve it. The user must confirm each update in Android's installer; the “install unknown apps” permission is typically granted once for this app, but that does not remove the per-update confirmation. Android also allows users to force-stop or uninstall any ordinary app. If GitHub cannot be reached, the app allows offline use rather than making the timetable unusable because of a temporary network/API outage; the next launch or return to the foreground retries.
 
@@ -23,7 +23,7 @@ A native Android school timetable built with Kotlin, Jetpack Compose, and Materi
 
 ## GitHub Actions Release APK and update service
 
-The workflow at `.github/workflows/build-apk.yml` runs unit tests and builds the `assembleRelease` APK (R8 and resource shrinking are disabled for the current startup-compatibility diagnostic) on every push to `main` or `master`, and can also be run manually from **Actions → Build Release APK and refresh latest release → Run workflow**. Each successful run updates the mutable `latest` Git tag and **Latest build** GitHub Release with `app-release.apk`. CI signs it with the repository's persistent update key so later APKs can update it in place. The app checks that release through GitHub's public API and uses the embedded commit build ID to distinguish builds; this is independent of the user-facing Android version.
+The workflow at `.github/workflows/build-apk.yml` runs unit tests and builds the `assembleRelease` APK (R8 and resource shrinking are disabled for the current startup-compatibility diagnostic) on every push to `main` or `master`, and can also be run manually from **Actions → Build Release APK and refresh latest release → Run workflow**. Each successful run updates the mutable `latest` Git tag and **Latest build** GitHub Release with `app-release.apk`. CI signs it with the repository's persistent update key so later APKs can update it in place. The release includes `update-manifest.json`; the foreground app polls this small asset (not the GitHub REST API) and compares its build ID with the embedded commit ID. This is independent of the user-facing Android version.
 
 Before the first workflow run, add these repository **Actions secrets**:
 

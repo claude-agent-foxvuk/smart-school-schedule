@@ -18,33 +18,47 @@ internal data class AppUpdate(
 
 internal object AppUpdater {
     private const val REPOSITORY = "claude-agent-foxvuk/smart-school-schedule"
-    private const val API_URL = "https://api.github.com/repos/$REPOSITORY/releases/tags/latest"
+    private const val MANIFEST_URL = "https://github.com/$REPOSITORY/releases/download/latest/update-manifest.json"
+    private const val UPDATE_PREFS = "app_update_manifest_cache"
+    private const val ETAG_KEY = "manifest_etag"
+    private const val BODY_KEY = "manifest_body"
 
-    fun latest(): AppUpdate? {
-        val connection = (URL(API_URL).openConnection() as HttpURLConnection).apply {
+    fun latest(context: Context): AppUpdate? {
+        val prefs = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+        val connection = (URL(MANIFEST_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 8_000
             readTimeout = 8_000
-            setRequestProperty("Accept", "application/vnd.github+json")
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", "SmartSchoolSchedule-Updater")
+            prefs.getString(ETAG_KEY, null)?.let { setRequestProperty("If-None-Match", it) }
         }
         try {
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) error("GitHub HTTP ${connection.responseCode}")
-            val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-            val body = release.optString("body")
-            val releaseCommit = Regex("(?i)(?:commit\\s+`?)([0-9a-f]{7,40})").find(body)?.groupValues?.get(1)
-                ?: release.optString("target_commitish").takeIf { it.matches(Regex("[0-9a-fA-F]{7,40}")) }
+            val manifestText = when (connection.responseCode) {
+                HttpURLConnection.HTTP_NOT_MODIFIED -> prefs.getString(BODY_KEY, null)
+                    ?: error("GitHub returned 304 without a cached update manifest")
+                HttpURLConnection.HTTP_OK -> connection.inputStream.bufferedReader().use { it.readText() }.also { body ->
+                    prefs.edit()
+                        .putString(BODY_KEY, body)
+                        .putString(ETAG_KEY, connection.getHeaderField("ETag"))
+                        .apply()
+                }
+                else -> error("GitHub manifest HTTP ${connection.responseCode}")
+            }
+            val manifest = JSONObject(manifestText)
+            val buildId = manifest.optString("buildId")
+                .takeIf { it.matches(Regex("[0-9a-fA-F]{7,40}")) }
                 ?: return null
-            if (releaseCommit.equals(BuildConfig.UPDATE_BUILD_ID, ignoreCase = true)) return null
-            val asset = release.optJSONArray("assets") ?: return null
-            val apkUrl = (0 until asset.length()).asSequence()
-                .map { asset.optJSONObject(it) }
-                .filterNotNull()
-                .firstOrNull { it.optString("name") == "app-release.apk" }
-                ?.optString("browser_download_url")
-                ?.takeIf { it.startsWith("https://") }
-                ?: return null
-            return AppUpdate(releaseCommit, apkUrl, release.optString("html_url"))
+            if (buildId.equals(BuildConfig.UPDATE_BUILD_ID, ignoreCase = true)) return null
+            val asset = manifest.optString("apkAsset")
+            if (asset != "app-release.apk") return null
+            val apkUrl = "https://github.com/$REPOSITORY/releases/download/latest/$asset"
+            return AppUpdate(
+                buildId = buildId,
+                apkUrl = apkUrl,
+                releaseUrl = "https://github.com/$REPOSITORY/releases/tag/latest"
+            )
         } finally {
             connection.disconnect()
         }

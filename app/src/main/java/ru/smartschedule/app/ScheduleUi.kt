@@ -294,7 +294,7 @@ private fun paletteFor(mood: Mood, scheme: androidx.compose.material3.ColorSchem
 @Composable
 internal fun ScheduleRoot(
     importedBackupJson: String?,
-    resumeToken: Int,
+    isAppInForeground: Boolean,
     onImportConsumed: () -> Unit,
     onExport: (String) -> Unit,
     onImport: () -> Unit
@@ -311,7 +311,7 @@ internal fun ScheduleRoot(
     var updateWorking by remember { mutableStateOf(false) }
     var updateError by remember { mutableStateOf<String?>(null) }
     var installerLaunched by remember { mutableStateOf(false) }
-    var updateAttempt by remember { mutableIntStateOf(0) }
+    var updateRetrySignal by remember { mutableIntStateOf(0) }
     var screen by remember { mutableStateOf(Screen.HOME) }
     var selectedDay by remember { mutableIntStateOf(currentDayIndex().coerceIn(0, 5)) }
     val snackbar = remember { SnackbarHostState() }
@@ -367,43 +367,47 @@ internal fun ScheduleRoot(
         }
     }
 
-    LaunchedEffect(resumeToken) {
-        if (updateCheckComplete) updateAttempt++
-    }
-
-    LaunchedEffect(context, updateAttempt) {
-        updateCheckComplete = false
-        updateError = null
-        try {
-            val found = withContext(Dispatchers.IO) { AppUpdater.latest() }
-            requiredUpdate = found
-            if (found == null) {
-                updateDownloaded = false
-            } else {
-                updateDownloaded = AppUpdater.hasCachedApk(context, found.buildId)
-                if (!updateDownloaded) {
-                    updateWorking = true
-                    try {
-                        withContext(Dispatchers.IO) { AppUpdater.download(context, found) }
-                        updateDownloaded = true
-                    } catch (error: Exception) {
-                        updateError = error.message ?: "Не удалось скачать APK"
-                    } finally {
-                        updateWorking = false
+    LaunchedEffect(context, isAppInForeground, updateRetrySignal) {
+        if (!isAppInForeground) return@LaunchedEffect
+        while (true) {
+            updateCheckComplete = false
+            updateError = null
+            try {
+                val found = withContext(Dispatchers.IO) { AppUpdater.latest(context) }
+                requiredUpdate = found
+                if (found == null) {
+                    updateDownloaded = false
+                } else {
+                    updateDownloaded = AppUpdater.hasCachedApk(context, found.buildId)
+                    if (!updateDownloaded) {
+                        updateWorking = true
+                        try {
+                            withContext(Dispatchers.IO) { AppUpdater.download(context, found) }
+                            updateDownloaded = true
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            updateError = error.message ?: "Не удалось скачать APK"
+                        } finally {
+                            updateWorking = false
+                        }
                     }
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                updateError = error.message ?: "Не удалось проверить обновление"
+            } finally {
+                updateCheckComplete = true
             }
-        } catch (error: Exception) {
-            updateError = error.message ?: "Не удалось проверить обновление"
-        } finally {
-            updateCheckComplete = true
+            delay(10_000)
         }
     }
 
     LaunchedEffect(requiredUpdate?.buildId) { installerLaunched = false }
 
-    LaunchedEffect(requiredUpdate, updateDownloaded, resumeToken) {
-        if (updateCheckComplete && requiredUpdate != null && updateDownloaded &&
+    LaunchedEffect(requiredUpdate, updateDownloaded, isAppInForeground) {
+        if (isAppInForeground && updateCheckComplete && requiredUpdate != null && updateDownloaded &&
             AppUpdater.canInstallPackages(context) && !installerLaunched
         ) {
             installerLaunched = true
@@ -555,7 +559,7 @@ internal fun ScheduleRoot(
                 canInstall = AppUpdater.canInstallPackages(context),
                 onInstall = ::launchInstaller,
                 onPermission = ::openInstallPermissionSafely,
-                onRetry = { updateAttempt++ }
+                onRetry = { updateRetrySignal++ }
             )
         }
     }
