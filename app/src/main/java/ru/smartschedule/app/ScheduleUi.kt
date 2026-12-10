@@ -375,12 +375,6 @@ internal fun ScheduleRoot(
         updateCheckComplete = false
         updateError = null
         try {
-            AppUpdater.schedule(context)
-        } catch (error: Exception) {
-            // A background-work initialization problem must not crash the whole timetable UI.
-            updateError = error.message ?: "Не удалось запланировать фоновую проверку"
-        }
-        try {
             val found = withContext(Dispatchers.IO) { AppUpdater.latest() }
             requiredUpdate = found
             if (found == null) {
