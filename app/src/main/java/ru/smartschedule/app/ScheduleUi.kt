@@ -352,6 +352,20 @@ internal fun ScheduleRoot(
             onExport(json)
         }
     }
+    fun launchInstaller() {
+        try {
+            AppUpdater.install(context, AppUpdater.cachedApk(context))
+        } catch (error: Exception) {
+            updateError = error.message ?: "Не удалось открыть системный установщик"
+        }
+    }
+    fun openInstallPermissionSafely() {
+        try {
+            AppUpdater.openInstallPermission(context)
+        } catch (error: Exception) {
+            updateError = error.message ?: "Не удалось открыть настройки установки"
+        }
+    }
 
     LaunchedEffect(resumeToken) {
         if (updateCheckComplete) updateAttempt++
@@ -360,7 +374,12 @@ internal fun ScheduleRoot(
     LaunchedEffect(context, updateAttempt) {
         updateCheckComplete = false
         updateError = null
-        AppUpdater.schedule(context)
+        try {
+            AppUpdater.schedule(context)
+        } catch (error: Exception) {
+            // A background-work initialization problem must not crash the whole timetable UI.
+            updateError = error.message ?: "Не удалось запланировать фоновую проверку"
+        }
         try {
             val found = withContext(Dispatchers.IO) { AppUpdater.latest() }
             requiredUpdate = found
@@ -394,7 +413,7 @@ internal fun ScheduleRoot(
             AppUpdater.canInstallPackages(context) && !installerLaunched
         ) {
             installerLaunched = true
-            AppUpdater.install(context, AppUpdater.cachedApk(context))
+            launchInstaller()
         }
     }
 
@@ -540,8 +559,8 @@ internal fun ScheduleRoot(
                 working = updateWorking,
                 error = updateError,
                 canInstall = AppUpdater.canInstallPackages(context),
-                onInstall = { AppUpdater.install(context, AppUpdater.cachedApk(context)) },
-                onPermission = { AppUpdater.openInstallPermission(context) },
+                onInstall = ::launchInstaller,
+                onPermission = ::openInstallPermissionSafely,
                 onRetry = { updateAttempt++ }
             )
         }
@@ -583,6 +602,7 @@ private fun MandatoryUpdateGate(
                     Text("Разрешите этому приложению устанавливать обновления. Это системное разрешение Android.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button(onClick = onPermission, modifier = Modifier.fillMaxWidth()) { Text("Разрешить установку") }
                 } else if (!checking && downloaded) {
+                    if (!error.isNullOrBlank()) Text("Не удалось запустить установщик: $error", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                     Text("APK загружен. Android покажет системное подтверждение установки.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button(onClick = onInstall, modifier = Modifier.fillMaxWidth()) { Text("Установить обновление") }
                 }
