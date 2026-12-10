@@ -1,43 +1,54 @@
 # Smart School Schedule
 
-A native Android school timetable built with Kotlin, Jetpack Compose, and Material 3 Expressive. No WebView, embedded HTML, or network access is used at runtime.
+A native Android school timetable built with Kotlin, Jetpack Compose, and Material 3 Expressive. The app contacts GitHub only to check and download its own APK updates; timetable data remains stored locally.
 
 ## Features
 
-- Live countdown for the current lesson or break, with a lightweight progress indicator and urgency colors.
+- Live countdown for the current lesson or break, with expressive animations, timer pulse, critical-time shake, gradient hero card, animated progress, and page transitions.
 - Fixed bell schedule, day tabs, lesson rooms, and gap-aware break lengths.
 - Starts with an empty timetable; no demo lessons are preloaded. The user fills and saves the regular weekly schedule.
 - Persistent weekly base timetable plus temporary current-week changes that reset automatically when the ISO week changes.
-- An optional built-in timetable template and user-created reusable presets.
+- Built-in timetable template labelled **Готовый шаблон** (stable internal preset ID) and user-created reusable presets.
 - JSON import/export through Android's system document picker. Imports are validated and require confirmation before replacing local data.
 - Schedule snapshots are persisted through one serialized, latest-state-wins writer; load and write failures are reported instead of silently resetting data.
 - System light/dark theme, safe status/navigation-bar insets, and adaptive neon-violet clock launcher icon.
 - Settings data and JSON backup serialization run off the main thread; the editor uses a lazy list.
-- The live timer is isolated to its own card; spring progress and page transitions are retained, while idle screens do not run a continuous pulse.
+- Mandatory GitHub update check when the app opens, plus a background check about every six hours when network is available. New APKs are downloaded automatically; while the app is foregrounded it opens Android's installer as soon as possible, where the user must confirm. A blocking screen keeps the timetable closed until the update is installed.
+
+**Android installation limits:** Android owns APK installation. The app can open the system installer but cannot silently approve it. The user must confirm each update in Android's installer; the “install unknown apps” permission is typically granted once for this app, but that does not remove the per-update confirmation. Android also allows users to force-stop or uninstall any ordinary app. If GitHub cannot be reached, the app allows offline use rather than making the timetable unusable because of a temporary network/API outage; the next launch/background check retries.
+
+**First transition to the persistent signing key:** older APKs were signed with a GitHub Actions runner debug key. Android rejects APKs signed by a different key, so the first install of the new persistent-key APK may require backing up timetable JSON and uninstalling the old APK once. Subsequent APKs built by this repository workflow use the same key and can update over the installed app.
 
 **Migration from the old WebView build:** its browser storage is separate from native app storage. Before replacing/uninstalling the old APK, export a JSON backup there; the native app accepts the existing `smart-school-schedule` backup format and can import that file.
 
-## GitHub Actions APK release
+## GitHub Actions Debug APK and update service
 
-The workflow at `.github/workflows/build-apk.yml` runs the local unit tests and builds the APK on every push to `main` or `master`, and can also be run manually from **Actions → Build native APK and refresh latest release → Run workflow**.
+The workflow at `.github/workflows/build-apk.yml` runs unit tests and builds the requested `assembleDebug` APK on every push to `main` or `master`, and can also be run manually from **Actions → Build Debug APK and refresh latest release → Run workflow**. Each successful run updates the mutable `latest` Git tag and **Latest build** GitHub Release with `app-debug.apk`. This is a Debug-variant APK (not minified); CI signs it with the repository's persistent update key so later APKs can update it in place. The app checks that release through GitHub's public API and uses the embedded commit build ID to distinguish builds; this is independent of the user-facing Android version.
 
-Each successful build updates the same mutable `latest` Git tag and the same **Latest build** release. The release contains `app-release.apk` as a direct downloadable, R8-optimized release-variant APK—there is no Actions artifact ZIP to extract. It is signed with the runner's debug key for sideloading, not for Google Play. Because hosted runners may use different debug keys, installing an update may require uninstalling the previous build first.
+Before the first workflow run, add these repository **Actions secrets**:
 
-The workflow needs `contents: write` permission, already declared in YAML. If repository policy blocks it, enable **Settings → Actions → General → Workflow permissions → Read and write permissions**.
+- `RELEASE_KEYSTORE_BASE64` — base64-encoded contents of the private `.jks` update-signing key supplied separately from the source ZIP.
+- `RELEASE_KEYSTORE_PASSWORD` — keystore password.
+- `RELEASE_KEY_ALIAS` — `smart-school-release`.
+- `RELEASE_KEY_PASSWORD` — private-key password.
+
+Do not commit or put the keystore/passwords in the public repository or source ZIP. Keep a secure backup of the signing key: future APKs must be signed with the same key. The workflow fails rather than publishing with an ephemeral runner key if signing secrets are missing.
+
+The workflow needs `contents: write` permission. If repository policy blocks it, enable **Settings → Actions → General → Workflow permissions → Read and write permissions**.
+
+## Versioning
+
+The Android package stays at `versionCode 1` and `versionName 1.0`, as requested. The updater's separate build ID is the full Git commit SHA embedded by CI, allowing it to distinguish a later APK without changing the displayed app version. Because the requested version fields stay fixed, verify same-version-code sideload updates on the target Android device; if its installer rejects them, the OS will refuse the update and the app cannot work around that without changing `versionCode`.
 
 ## Repository metadata
 
 - Name: `smart-school-schedule`
-- Description: `Offline Android school timetable with a live bell countdown, weekly overrides, reusable presets, and JSON backup/restore.`
+- Description: `Offline Android school timetable with a live bell countdown, weekly overrides, reusable presets, JSON backup/restore, and GitHub APK updates.`
 - Suggested topics: `android`, `kotlin`, `jetpack-compose`, `school-timetable`, `offline-first`
 
 ## Privacy
 
-The built-in preset includes the timetable and room numbers supplied for this app. Keep the repository private unless you have permission to publish those details or replace them with generic sample data.
-
-## Versioning
-
-The Android package is pinned at `versionCode 1` and `versionName 1.0`; do not change either without an explicit request.
+The built-in preset includes timetable and room numbers supplied for this app. Keep the repository private unless you have permission to publish those details or replace them with generic sample data.
 
 ## Toolchain
 

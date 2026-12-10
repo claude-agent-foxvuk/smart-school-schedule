@@ -1,4 +1,4 @@
-name: Build native APK and refresh latest release
+name: Build Debug APK and refresh latest release
 
 on:
   push:
@@ -34,13 +34,31 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
 
+      - name: Configure persistent APK signing key
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          test -n "$RELEASE_KEYSTORE_BASE64" || (echo "Missing RELEASE_KEYSTORE_BASE64 repository secret" && exit 1)
+          test -n "$RELEASE_KEYSTORE_PASSWORD" || (echo "Missing RELEASE_KEYSTORE_PASSWORD repository secret" && exit 1)
+          test -n "$RELEASE_KEY_ALIAS" || (echo "Missing RELEASE_KEY_ALIAS repository secret" && exit 1)
+          test -n "$RELEASE_KEY_PASSWORD" || (echo "Missing RELEASE_KEY_PASSWORD repository secret" && exit 1)
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/smart-school-release.jks"
+          echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/smart-school-release.jks" >> "$GITHUB_ENV"
+
       - name: Run unit tests
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest
 
-      - name: Build optimized release APK
-        run: ./gradlew --no-daemon assembleRelease
+      - name: Build debug APK
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon assembleDebug -PupdateBuildId="${GITHUB_SHA}"
 
       - name: Move the mutable latest tag to this commit
         run: git push --force origin "${GITHUB_SHA}:refs/tags/latest"
@@ -54,13 +72,14 @@ jobs:
           body: |
             Automatically rebuilt from commit `${{ github.sha }}`.
 
-            Download `app-release.apk` below. This is an optimized release-variant APK signed with the runner debug key for sideloading, not a Play Store release.
-          files: app/build/outputs/apk/release/app-release.apk
+            App version remains `1.0`; the updater compares the embedded build ID with this release commit.
+            Download `app-debug.apk`. It is the requested debug-variant APK signed with the repository's persistent update key.
+          files: app/build/outputs/apk/debug/app-debug.apk
           overwrite_files: true
           fail_on_unmatched_files: true
           make_latest: true
 
-      - name: Remove superseded debug APK asset
+      - name: Remove superseded release APK asset
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release delete-asset latest app-debug.apk --yes || true
+        run: gh release delete-asset latest app-release.apk --yes || true

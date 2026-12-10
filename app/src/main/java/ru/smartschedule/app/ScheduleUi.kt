@@ -294,6 +294,7 @@ private fun paletteFor(mood: Mood, scheme: androidx.compose.material3.ColorSchem
 @Composable
 internal fun ScheduleRoot(
     importedBackupJson: String?,
+    resumeToken: Int,
     onImportConsumed: () -> Unit,
     onExport: (String) -> Unit,
     onImport: () -> Unit
@@ -304,6 +305,13 @@ internal fun ScheduleRoot(
     var loadAttempt by remember { mutableIntStateOf(0) }
     var showImportPrompt by remember { mutableStateOf(false) }
     var pendingImport by remember { mutableStateOf<ScheduleData?>(null) }
+    var updateCheckComplete by remember { mutableStateOf(false) }
+    var requiredUpdate by remember { mutableStateOf<AppUpdate?>(null) }
+    var updateDownloaded by remember { mutableStateOf(false) }
+    var updateWorking by remember { mutableStateOf(false) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    var installerLaunched by remember { mutableStateOf(false) }
+    var updateAttempt by remember { mutableIntStateOf(0) }
     var screen by remember { mutableStateOf(Screen.HOME) }
     var selectedDay by remember { mutableIntStateOf(currentDayIndex().coerceIn(0, 5)) }
     val snackbar = remember { SnackbarHostState() }
@@ -345,6 +353,51 @@ internal fun ScheduleRoot(
         }
     }
 
+    LaunchedEffect(resumeToken) {
+        if (updateCheckComplete) updateAttempt++
+    }
+
+    LaunchedEffect(context, updateAttempt) {
+        updateCheckComplete = false
+        updateError = null
+        AppUpdater.schedule(context)
+        try {
+            val found = withContext(Dispatchers.IO) { AppUpdater.latest() }
+            requiredUpdate = found
+            if (found == null) {
+                updateDownloaded = false
+            } else {
+                updateDownloaded = AppUpdater.hasCachedApk(context, found.buildId)
+                if (!updateDownloaded) {
+                    updateWorking = true
+                    try {
+                        withContext(Dispatchers.IO) { AppUpdater.download(context, found) }
+                        updateDownloaded = true
+                    } catch (error: Exception) {
+                        updateError = error.message ?: "Не удалось скачать APK"
+                    } finally {
+                        updateWorking = false
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            updateError = error.message ?: "Не удалось проверить обновление"
+        } finally {
+            updateCheckComplete = true
+        }
+    }
+
+    LaunchedEffect(requiredUpdate?.buildId) { installerLaunched = false }
+
+    LaunchedEffect(requiredUpdate, updateDownloaded, resumeToken) {
+        if (updateCheckComplete && requiredUpdate != null && updateDownloaded &&
+            AppUpdater.canInstallPackages(context) && !installerLaunched
+        ) {
+            installerLaunched = true
+            AppUpdater.install(context, AppUpdater.cachedApk(context))
+        }
+    }
+
     LaunchedEffect(context, loadAttempt) {
         data = null
         loadError = null
@@ -376,6 +429,7 @@ internal fun ScheduleRoot(
         }
     }
     BackHandler(enabled = screen == Screen.SETTINGS) { screen = Screen.HOME }
+    BackHandler(enabled = !updateCheckComplete || requiredUpdate != null) { }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         val currentData = data
@@ -476,6 +530,64 @@ internal fun ScheduleRoot(
             )
         }
         SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 8.dp))
+        if (!updateCheckComplete) {
+            MandatoryUpdateGate(checking = true, onInstall = {}, onPermission = {}, onRetry = {})
+        } else if (requiredUpdate != null) {
+            MandatoryUpdateGate(
+                checking = false,
+                buildId = requiredUpdate!!.buildId,
+                downloaded = updateDownloaded,
+                working = updateWorking,
+                error = updateError,
+                canInstall = AppUpdater.canInstallPackages(context),
+                onInstall = { AppUpdater.install(context, AppUpdater.cachedApk(context)) },
+                onPermission = { AppUpdater.openInstallPermission(context) },
+                onRetry = { updateAttempt++ }
+            )
+        }
+    }
+}
+
+@Composable
+private fun MandatoryUpdateGate(
+    checking: Boolean,
+    buildId: String = "",
+    downloaded: Boolean = false,
+    working: Boolean = false,
+    error: String? = null,
+    canInstall: Boolean = false,
+    onInstall: () -> Unit,
+    onPermission: () -> Unit,
+    onRetry: () -> Unit
+) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(24.dp),
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 32.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+        ) {
+            Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(if (checking) "Проверка обновления" else "Нужно обновить приложение", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    if (checking) "Проверяем последний выпуск в GitHub. Это займёт несколько секунд."
+                    else "Для продолжения установите обязательное обновление ${buildId.take(10)}. Версия приложения остаётся 1.0.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (checking || working) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (!checking && !downloaded) {
+                    Text(error ?: "Загружаем APK из GitHub…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("Повторить загрузку") }
+                } else if (!checking && downloaded && !canInstall) {
+                    Text("Разрешите этому приложению устанавливать обновления. Это системное разрешение Android.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = onPermission, modifier = Modifier.fillMaxWidth()) { Text("Разрешить установку") }
+                } else if (!checking && downloaded) {
+                    Text("APK загружен. Android покажет системное подтверждение установки.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = onInstall, modifier = Modifier.fillMaxWidth()) { Text("Установить обновление") }
+                }
+            }
+        }
     }
 }
 
