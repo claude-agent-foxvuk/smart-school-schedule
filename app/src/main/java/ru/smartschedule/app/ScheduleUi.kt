@@ -114,7 +114,7 @@ import kotlin.math.ceil
 import kotlin.math.sin
 
 private enum class Mood { LESSON, FREEDOM, BREAK, ALARM, CRITICAL, BEFORE, DONE, OFF, SUNDAY }
-private enum class Screen { HOME, GAMES, SETTINGS }
+private enum class Screen { HOME, GAMES, NEURAL, SETTINGS }
 private data class LessonAt(val index: Int, val lesson: Lesson, val slot: BellSlot)
 private data class Highlights(val active: Int? = null, val next: Int? = null)
 private data class HeroState(
@@ -466,7 +466,7 @@ internal fun ScheduleRoot(
             onImportConsumed()
         }
     }
-    BackHandler(enabled = screen == Screen.SETTINGS || screen == Screen.GAMES) { screen = Screen.HOME }
+    BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
     BackHandler(enabled = !initialCheckComplete || requiredUpdate != null) { }
 
     Box(
@@ -517,6 +517,13 @@ internal fun ScheduleRoot(
                     Screen.GAMES -> Column(Modifier.fillMaxSize()) {
                         GamesScreen(Modifier.weight(1f))
                         AppNavigationBar(Screen.GAMES) { destination ->
+                            if (destination == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5)
+                            screen = destination
+                        }
+                    }
+                    Screen.NEURAL -> Column(Modifier.fillMaxSize()) {
+                        NeuralNetworkScreen(Modifier.weight(1f))
+                        AppNavigationBar(Screen.NEURAL) { destination ->
                             if (destination == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5)
                             screen = destination
                         }
@@ -780,16 +787,16 @@ private fun HomeScreen(
     }
 }
 
-private enum class AppGlyph { TODAY, TUNE, GAMEPAD, BACK, EXPORT, IMPORT, NEXT, CHEVRON_DOWN }
+private enum class AppGlyph { TODAY, TUNE, GAMEPAD, AI_STARS, BACK, EXPORT, IMPORT, NEXT, CHEVRON_DOWN }
 
 @Composable
 private fun AppGlyphIcon(
     glyph: AppGlyph,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier.size(26.dp),
     tint: Color = MaterialTheme.colorScheme.primary,
     cutout: Color = MaterialTheme.colorScheme.surfaceContainer
 ) {
-    Canvas(modifier.size(26.dp)) {
+    Canvas(modifier) {
         val scale = size.minDimension / 24f
         val strokeWidth = 2.1f * scale
         fun point(x: Float, y: Float) = Offset(x * scale, y * scale)
@@ -829,6 +836,26 @@ private fun AppGlyphIcon(
                 line(5f, 12.5f, 10f, 12.5f)
                 drawCircle(tint, 1.35f * scale, point(15.5f, 11f))
                 drawCircle(tint, 1.35f * scale, point(18f, 14f))
+            }
+            AppGlyph.AI_STARS -> {
+                fun sparkle(cx: Float, cy: Float, radius: Float) {
+                    val narrow = radius * 0.24f
+                    val star = Path().apply {
+                        moveTo(cx, cy - radius)
+                        lineTo(cx + narrow, cy - narrow)
+                        lineTo(cx + radius, cy)
+                        lineTo(cx + narrow, cy + narrow)
+                        lineTo(cx, cy + radius)
+                        lineTo(cx - narrow, cy + narrow)
+                        lineTo(cx - radius, cy)
+                        lineTo(cx - narrow, cy - narrow)
+                        close()
+                    }
+                    drawPath(star, tint)
+                }
+                sparkle(10.5f * scale, 12.5f * scale, 6.4f * scale)
+                sparkle(18.1f * scale, 5.3f * scale, 2.6f * scale)
+                sparkle(5.4f * scale, 19.1f * scale, 1.8f * scale)
             }
             AppGlyph.BACK -> path(listOf(point(19f, 12f), point(5f, 12f), point(11f, 6f), point(5f, 12f), point(11f, 18f)))
             AppGlyph.EXPORT -> {
@@ -1143,6 +1170,63 @@ private fun SemanticTag(label: String, container: Color, onContainer: Color) {
 }
 
 @Composable
+private fun NeuralNetworkScreen(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = colors.primaryContainer.copy(alpha = 0.58f),
+            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.16f))
+        ) {
+            AppGlyphIcon(
+                AppGlyph.AI_STARS,
+                modifier = Modifier.padding(24.dp).size(72.dp),
+                tint = colors.primary,
+                cutout = colors.primaryContainer.copy(alpha = 0.58f)
+            )
+        }
+        Text(
+            "Нейросеть",
+            modifier = Modifier.padding(top = 24.dp),
+            style = MaterialTheme.typography.headlineMedium,
+            color = colors.onSurface,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            "Пока в разработке",
+            modifier = Modifier.padding(top = 10.dp),
+            style = MaterialTheme.typography.headlineSmall,
+            color = colors.primary,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Text(
+            "Будущая нейросеть будет работать локально, без интернета — для развлечений.",
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        Surface(
+            modifier = Modifier.padding(top = 22.dp),
+            shape = CircleShape,
+            color = colors.tertiaryContainer
+        ) {
+            Text(
+                "ОФЛАЙН · ДЛЯ РАЗВЛЕЧЕНИЙ",
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onTertiaryContainer,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
 private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
     val colors = MaterialTheme.colorScheme
     NavigationBar(containerColor = colors.surfaceContainer, tonalElevation = 3.dp) {
@@ -1172,6 +1256,27 @@ private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
                 )
             },
             label = { Text("Игры", style = MaterialTheme.typography.labelMedium, color = if (screen == Screen.GAMES) colors.onSurface else colors.onSurfaceVariant) },
+            colors = androidx.compose.material3.NavigationBarItemDefaults.colors(indicatorColor = colors.secondaryContainer)
+        )
+        NavigationBarItem(
+            selected = screen == Screen.NEURAL,
+            onClick = { onNavigate(Screen.NEURAL) },
+            icon = {
+                AppGlyphIcon(
+                    AppGlyph.AI_STARS,
+                    modifier = Modifier.size(26.dp),
+                    tint = if (screen == Screen.NEURAL) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                    cutout = colors.secondaryContainer
+                )
+            },
+            label = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text("Нейросеть", style = MaterialTheme.typography.labelSmall, color = if (screen == Screen.NEURAL) colors.onSurface else colors.onSurfaceVariant, maxLines = 1)
+                    Surface(shape = CircleShape, color = if (screen == Screen.NEURAL) colors.tertiaryContainer else colors.surfaceContainerHigh) {
+                        Text("СКОРО", modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp), fontSize = 7.sp, lineHeight = 8.sp, color = if (screen == Screen.NEURAL) colors.onTertiaryContainer else colors.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
             colors = androidx.compose.material3.NavigationBarItemDefaults.colors(indicatorColor = colors.secondaryContainer)
         )
         NavigationBarItem(
