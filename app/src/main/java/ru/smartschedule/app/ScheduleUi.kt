@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -40,6 +41,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -93,6 +95,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -363,6 +368,7 @@ internal fun ScheduleRoot(
     var installerLaunched by remember { mutableStateOf(false) }
     var updateRetrySignal by remember { mutableIntStateOf(0) }
     var screen by remember { mutableStateOf(Screen.HOME) }
+    var neuralDevMode by remember { mutableStateOf(false) }
     var selectedDay by remember { mutableIntStateOf(currentDayIndex().coerceIn(0, 5)) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -564,8 +570,8 @@ internal fun ScheduleRoot(
                         }
                     }
                     Screen.NEURAL -> Column(Modifier.fillMaxSize()) {
-                        NeuralNetworkScreen(Modifier.weight(1f))
-                        AppNavigationBar(Screen.NEURAL) { destination ->
+                        NeuralNetworkScreen(Modifier.weight(1f), neuralDevMode) { neuralDevMode = true }
+                        AppNavigationBar(Screen.NEURAL, developerMode = neuralDevMode) { destination ->
                             if (destination == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5)
                             screen = destination
                         }
@@ -825,7 +831,7 @@ private fun HomeScreen(
                 Text("Недельные изменения сбрасываются автоматически в понедельник.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 3.dp, vertical = 3.dp))
             }
         }
-        AppNavigationBar(Screen.HOME, onNavigate)
+        AppNavigationBar(Screen.HOME, onNavigate = onNavigate)
     }
 }
 
@@ -1212,8 +1218,17 @@ private fun SemanticTag(label: String, container: Color, onContainer: Color) {
 }
 
 @Composable
-private fun NeuralNetworkScreen(modifier: Modifier = Modifier) {
+private fun NeuralNetworkScreen(
+    modifier: Modifier = Modifier,
+    developerMode: Boolean = false,
+    onDeveloperModeEnabled: () -> Unit = {}
+) {
     val colors = MaterialTheme.colorScheme
+    if (developerMode) {
+        NeuralChatPreview(modifier)
+        return
+    }
+
     val sparkleMotion = rememberInfiniteTransition(label = "neural-sparkle-motion")
     val pulse by sparkleMotion.animateFloat(
         initialValue = 0.94f,
@@ -1227,6 +1242,21 @@ private fun NeuralNetworkScreen(modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "neural-sparkle-tilt"
     )
+    var unlockStep by remember { mutableIntStateOf(0) }
+    var showDeveloperDialog by remember { mutableStateOf(false) }
+    var developerCode by remember { mutableStateOf("") }
+    var codeError by remember { mutableStateOf(false) }
+    val description = buildAnnotatedString {
+        pushStringAnnotation(tag = "unlock_local", annotation = "local")
+        withStyle(SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) { append("Локально") }
+        pop()
+        append(" будет работать ")
+        pushStringAnnotation(tag = "unlock_neural", annotation = "neural")
+        withStyle(SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) { append("нейросеть") }
+        pop()
+        append(" - без интернета, для развлечений.")
+    }
+
     Column(
         modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1258,12 +1288,22 @@ private fun NeuralNetworkScreen(modifier: Modifier = Modifier) {
             color = colors.primary,
             fontWeight = FontWeight.ExtraBold
         )
-        Text(
-            "Будущая нейросеть будет работать локально, без интернета - для развлечений.",
+        ClickableText(
+            text = description,
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.onSurfaceVariant,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            style = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+            onClick = { offset ->
+                when (description.getStringAnnotations("unlock_local", offset, offset).firstOrNull()?.item) {
+                    "local" -> unlockStep = 1
+                    else -> when (description.getStringAnnotations("unlock_neural", offset, offset).firstOrNull()?.item) {
+                        "neural" -> {
+                            if (unlockStep == 1) showDeveloperDialog = true
+                            unlockStep = 0
+                        }
+                        else -> unlockStep = 0
+                    }
+                }
+            }
         )
         Surface(
             modifier = Modifier.padding(top = 22.dp),
@@ -1279,10 +1319,139 @@ private fun NeuralNetworkScreen(modifier: Modifier = Modifier) {
             )
         }
     }
+
+    if (showDeveloperDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeveloperDialog = false; developerCode = ""; codeError = false },
+            title = { Text("Режим разработчика") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Введите код, чтобы открыть предварительный экран чата.", color = colors.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = developerCode,
+                        onValueChange = { developerCode = it; codeError = false },
+                        singleLine = true,
+                        label = { Text("Код доступа") },
+                        isError = codeError
+                    )
+                    if (codeError) Text("Код не подошёл", color = colors.error, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (developerCode.trim().equals("devmode", ignoreCase = true)) {
+                        showDeveloperDialog = false
+                        developerCode = ""
+                        onDeveloperModeEnabled()
+                    } else codeError = true
+                }) { Text("Открыть") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeveloperDialog = false; developerCode = ""; codeError = false }) { Text("Отмена") }
+            }
+        )
+    }
 }
 
 @Composable
-private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
+private fun NeuralChatPreview(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    var modelsExpanded by remember { mutableStateOf(false) }
+    var showNoModelsDialog by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(shape = RoundedCornerShape(15.dp), color = colors.primaryContainer) {
+                AppGlyphIcon(AppGlyph.AI_STARS, Modifier.padding(9.dp).size(25.dp), tint = colors.primary, cutout = colors.primaryContainer)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Нейросеть", style = MaterialTheme.typography.titleLarge, color = colors.onSurface, fontWeight = FontWeight.Bold)
+                Text("Локальный чат", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            Surface(shape = CircleShape, color = colors.secondaryContainer) {
+                Text("БЕТА", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = colors.onSecondaryContainer, fontWeight = FontWeight.Bold)
+            }
+        }
+        HorizontalDivider(modifier = Modifier.padding(top = 7.dp), color = colors.outlineVariant.copy(alpha = 0.5f))
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(shape = CircleShape, color = colors.primaryContainer.copy(alpha = 0.72f)) {
+                    AppGlyphIcon(AppGlyph.AI_STARS, Modifier.padding(17.dp).size(38.dp), tint = colors.primary, cutout = colors.primaryContainer)
+                }
+                Text("Чем займёмся?", style = MaterialTheme.typography.headlineSmall, color = colors.onSurface, fontWeight = FontWeight.Bold)
+                Text(
+                    "Чат готов к запуску локальной модели. Выбери модель и начни разговор.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceContainerLow, border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))) {
+                    Text("Сообщения останутся на устройстве", Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                }
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(25.dp),
+            color = colors.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
+            shadowElevation = 2.dp
+        ) {
+            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    onClick = { modelsExpanded = true },
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
+                ) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Модель", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        Text("Выбрать модель", style = MaterialTheme.typography.labelLarge, color = colors.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text("⌄", style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant)
+                    }
+                }
+                DropdownMenu(expanded = modelsExpanded, onDismissRequest = { modelsExpanded = false }) {
+                    Text("Доступные модели", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                    HorizontalDivider()
+                    Text("Моделей пока нет", modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+                    Text("Установленные локальные модели появятся здесь.", modifier = Modifier.widthIn(max = 250.dp).padding(start = 16.dp, end = 16.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                Surface(
+                    onClick = { showNoModelsDialog = true },
+                    shape = RoundedCornerShape(17.dp),
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f))
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Спроси что-нибудь...", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        Surface(shape = CircleShape, color = colors.primary.copy(alpha = 0.35f)) {
+                            Text("↑", Modifier.padding(horizontal = 11.dp, vertical = 5.dp), style = MaterialTheme.typography.titleMedium, color = colors.onPrimary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Text("Работа полностью офлайн", Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            }
+        }
+    }
+    if (showNoModelsDialog) {
+        AlertDialog(
+            onDismissRequest = { showNoModelsDialog = false },
+            title = { Text("Нет доступных моделей") },
+            text = { Text("На устройстве пока нет установленной языковой модели. Когда локальные модели станут доступны, их можно будет выбрать в списке.", color = colors.onSurfaceVariant) },
+            confirmButton = { TextButton(onClick = { showNoModelsDialog = false }) { Text("Понятно") } }
+        )
+    }
+}
+
+@Composable
+private fun AppNavigationBar(screen: Screen, developerMode: Boolean = false, onNavigate: (Screen) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val homeScale by animateFloatAsState(if (screen == Screen.HOME) 1.08f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "nav-home-scale")
     val gamesScale by animateFloatAsState(if (screen == Screen.GAMES) 1.08f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "nav-games-scale")
@@ -1344,8 +1513,10 @@ private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
             label = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text("Нейросеть", style = MaterialTheme.typography.labelSmall, color = if (screen == Screen.NEURAL) colors.onSurface else colors.onSurfaceVariant, maxLines = 1)
-                    Surface(shape = CircleShape, color = if (screen == Screen.NEURAL) colors.tertiaryContainer else colors.surfaceContainerHigh, modifier = Modifier.graphicsLayer { alpha = soonGlow }) {
-                        Text("СКОРО", modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp), fontSize = 7.sp, lineHeight = 8.sp, color = if (screen == Screen.NEURAL) colors.onTertiaryContainer else colors.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                    if (!developerMode) {
+                        Surface(shape = CircleShape, color = if (screen == Screen.NEURAL) colors.tertiaryContainer else colors.surfaceContainerHigh, modifier = Modifier.graphicsLayer { alpha = soonGlow }) {
+                            Text("СКОРО", modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp), fontSize = 7.sp, lineHeight = 8.sp, color = if (screen == Screen.NEURAL) colors.onTertiaryContainer else colors.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             },
@@ -1522,7 +1693,7 @@ private fun SettingsScreen(
                 }
             }
         }
-        AppNavigationBar(Screen.SETTINGS, onNavigate)
+        AppNavigationBar(Screen.SETTINGS, onNavigate = onNavigate)
     }
 
     if (showLogViewer) {

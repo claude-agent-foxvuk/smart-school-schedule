@@ -83,7 +83,7 @@ private enum class ArcadeGame(
     SNAKE("Змейка", "Собирай точки и не врежься в себя", Color(0xFF43A875), "Аркада · управление свайпом"),
     TETRIS("Тетрис", "Собирай линии из падающих фигур", Color(0xFF7972DB), "Головоломка · поворот фигур"),
     BLOCK_BLAST("Блок-бласт", "Заполняй ряды и столбцы блоками", Color(0xFFE58B59), "Пазл · ход за ходом"),
-    DOODLE_JUMP("Doodle Jump", "Прыгай выше по платформам", Color(0xFF2A9DB3), "Аркада · веди пальцем влево и вправо"),
+    DOODLE_JUMP("Doodle Jump", "Прыгай выше по платформам", Color(0xFF2A9DB3), "верiти"),
     TIC_TAC_TOE("Крестики-нолики", "Сыграй против безошибочного бота", Color(0xFF8966D8), "Стратегия · minimax без случайных ошибок"),
     BATTLESHIP("Морской бой", "Найди и потопи весь вражеский флот", Color(0xFF328DB4), "Стратегия · поиск по вероятностной карте")
 }
@@ -144,9 +144,6 @@ private fun GameCatalog(onPlay: (ArcadeGame) -> Unit) {
                         }
                         Text("▶", style = MaterialTheme.typography.titleMedium, color = game.accent, fontWeight = FontWeight.Black)
                     }
-                }
-                if (game == ArcadeGame.DOODLE_JUMP) {
-                    Text("верiти", modifier = Modifier.padding(start = 14.dp), style = MaterialTheme.typography.labelSmall, color = game.accent, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -875,14 +872,14 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDoodleBall(
 
     val eyeWidth = radius * 0.22f
     val eyeHeight = radius * 0.34f
-    val eyeY = center.y - radius * 0.12f - eyeHeight / 2f
+    val eyeY = center.y - radius * 0.22f - eyeHeight / 2f
     val eyeOffset = radius * 0.32f
     drawOval(Color(0xFF20252D), Offset(center.x - eyeOffset - eyeWidth / 2f, eyeY), Size(eyeWidth, eyeHeight))
     drawOval(Color(0xFF20252D), Offset(center.x + eyeOffset - eyeWidth / 2f, eyeY), Size(eyeWidth, eyeHeight))
 
     val smile = Path().apply {
-        moveTo(center.x - radius * 0.30f, center.y + radius * 0.16f)
-        quadraticTo(center.x, center.y + radius * 0.49f, center.x + radius * 0.30f, center.y + radius * 0.16f)
+        moveTo(center.x - radius * 0.30f, center.y + radius * 0.24f)
+        quadraticTo(center.x, center.y + radius * 0.57f, center.x + radius * 0.30f, center.y + radius * 0.24f)
     }
     drawPath(smile, Color(0xFF20252D), style = Stroke(width = radius * 0.075f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
 }
