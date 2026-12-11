@@ -71,6 +71,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.random.Random
 
 private enum class ArcadeGame(
@@ -122,7 +123,7 @@ private fun GameCatalog(onPlay: (ArcadeGame) -> Unit) {
                 Text("6 игр", modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.Bold)
             }
         }
-        Text("Небольшая перемена — время сыграть партию", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Небольшая перемена - время сыграть партию", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         ArcadeGame.entries.forEachIndexed { index, game ->
             val corner by animateDpAsState(
                 targetValue = if (index % 2 == 0) 27.dp else 20.dp,
@@ -855,9 +856,77 @@ private fun initialDoodlePowerups() = listOf(
     DoodlePowerup(0.55f, 0.11f, DoodlePowerType.JETPACK)
 )
 
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDoodleHero(
+    center: Offset,
+    heroWidth: Float,
+    heroHeight: Float,
+    animationTime: Float,
+    lean: Float,
+    jetpackActive: Boolean,
+    springActive: Boolean
+) {
+    val bob = sin(animationTime * 8f) * heroHeight * 0.018f
+    val stride = sin(animationTime * 11f) * heroWidth * 0.075f
+    val x = center.x + lean * heroWidth * 0.22f
+    val y = center.y + bob
+    val suit = Color(0xFF43B88D)
+    val dark = Color(0xFF25475A)
+    val cream = Color(0xFFFFEAC5)
+    val boot = Color(0xFFED825A)
+
+    // Backpack and little thrust flames sit behind the character.
+    if (jetpackActive) {
+        drawRoundRect(Color(0xFFFFA452), Offset(x + heroWidth * 0.25f, y - heroHeight * 0.05f), Size(heroWidth * 0.23f, heroHeight * 0.36f), CornerRadius(heroWidth * 0.07f))
+        drawRoundRect(Color(0xFFFF7043), Offset(x + heroWidth * 0.31f, y + heroHeight * 0.25f), Size(heroWidth * 0.11f, heroHeight * 0.24f), CornerRadius(heroWidth * 0.05f))
+        drawCircle(Color(0xFFFFD66B), heroWidth * (0.045f + 0.012f * abs(sin(animationTime * 18f))), Offset(x + heroWidth * 0.365f, y + heroHeight * 0.53f))
+    } else {
+        drawRoundRect(Color(0xFF5B8DA0), Offset(x + heroWidth * 0.28f, y + heroHeight * 0.02f), Size(heroWidth * 0.16f, heroHeight * 0.28f), CornerRadius(heroWidth * 0.05f))
+    }
+
+    // Bouncy legs and chunky boots make the sprite read as a little jumper, not a ball.
+    val legY = y + heroHeight * 0.30f
+    drawLine(suit, Offset(x - heroWidth * 0.16f, legY), Offset(x - heroWidth * 0.19f - stride, y + heroHeight * 0.46f), strokeWidth = heroHeight * 0.095f)
+    drawLine(suit, Offset(x + heroWidth * 0.16f, legY), Offset(x + heroWidth * 0.19f + stride, y + heroHeight * 0.46f), strokeWidth = heroHeight * 0.095f)
+    drawRoundRect(boot, Offset(x - heroWidth * 0.33f - stride, y + heroHeight * 0.41f), Size(heroWidth * 0.24f, heroHeight * 0.12f), CornerRadius(heroHeight * 0.055f))
+    drawRoundRect(boot, Offset(x + heroWidth * 0.10f + stride, y + heroHeight * 0.41f), Size(heroWidth * 0.24f, heroHeight * 0.12f), CornerRadius(heroHeight * 0.055f))
+
+    // Arms are spread as if the tiny explorer is balancing in mid-air.
+    drawLine(suit, Offset(x - heroWidth * 0.27f, y + heroHeight * 0.02f), Offset(x - heroWidth * 0.43f, y - heroHeight * 0.10f - stride * 0.35f), strokeWidth = heroHeight * 0.085f)
+    drawLine(suit, Offset(x + heroWidth * 0.27f, y + heroHeight * 0.02f), Offset(x + heroWidth * 0.43f, y - heroHeight * 0.10f + stride * 0.35f), strokeWidth = heroHeight * 0.085f)
+    drawCircle(cream, heroWidth * 0.055f, Offset(x - heroWidth * 0.44f, y - heroHeight * 0.11f - stride * 0.35f))
+    drawCircle(cream, heroWidth * 0.055f, Offset(x + heroWidth * 0.44f, y - heroHeight * 0.11f + stride * 0.35f))
+
+    // Suit torso, collar and a bright explorer badge.
+    drawRoundRect(Color.Black.copy(alpha = 0.08f), Offset(x - heroWidth * 0.31f, y - heroHeight * 0.04f + 3f), Size(heroWidth * 0.62f, heroHeight * 0.43f), CornerRadius(heroWidth * 0.14f))
+    drawRoundRect(suit, Offset(x - heroWidth * 0.32f, y - heroHeight * 0.07f), Size(heroWidth * 0.64f, heroHeight * 0.42f), CornerRadius(heroWidth * 0.14f))
+    drawRoundRect(Color(0xFFFFC56B), Offset(x - heroWidth * 0.13f, y - heroHeight * 0.07f), Size(heroWidth * 0.26f, heroHeight * 0.09f), CornerRadius(heroHeight * 0.045f))
+    drawCircle(Color(0xFFFFD66B), heroWidth * 0.055f, Offset(x + heroWidth * 0.17f, y + heroHeight * 0.17f))
+    drawCircle(Color.White.copy(alpha = 0.72f), heroWidth * 0.022f, Offset(x + heroWidth * 0.17f, y + heroHeight * 0.17f))
+
+    // Cream helmet, dark glass, bright eyes and an expressive smile.
+    drawRoundRect(cream, Offset(x - heroWidth * 0.38f, y - heroHeight * 0.46f), Size(heroWidth * 0.76f, heroHeight * 0.46f), CornerRadius(heroWidth * 0.19f))
+    drawRoundRect(Color(0xFF9DE8E1), Offset(x - heroWidth * 0.29f, y - heroHeight * 0.37f), Size(heroWidth * 0.58f, heroHeight * 0.23f), CornerRadius(heroWidth * 0.095f))
+    drawRoundRect(dark, Offset(x - heroWidth * 0.255f, y - heroHeight * 0.335f), Size(heroWidth * 0.51f, heroHeight * 0.17f), CornerRadius(heroWidth * 0.07f))
+    drawCircle(Color.White, heroWidth * 0.042f, Offset(x - heroWidth * 0.105f, y - heroHeight * 0.255f))
+    drawCircle(Color.White, heroWidth * 0.042f, Offset(x + heroWidth * 0.105f, y - heroHeight * 0.255f))
+    drawCircle(Color(0xFF183849), heroWidth * 0.019f, Offset(x - heroWidth * 0.09f + lean * heroWidth * 0.025f, y - heroHeight * 0.245f))
+    drawCircle(Color(0xFF183849), heroWidth * 0.019f, Offset(x + heroWidth * 0.12f + lean * heroWidth * 0.025f, y - heroHeight * 0.245f))
+    drawLine(Color(0xFFB85F55), Offset(x - heroWidth * 0.07f, y - heroHeight * 0.12f), Offset(x + heroWidth * 0.07f, y - heroHeight * 0.12f), strokeWidth = heroHeight * 0.018f)
+
+    // Antenna sparkle and helmet highlights add a handmade cartoon finish.
+    drawLine(Color(0xFF517E8A), Offset(x + heroWidth * 0.16f, y - heroHeight * 0.45f), Offset(x + heroWidth * 0.21f, y - heroHeight * 0.57f), strokeWidth = heroHeight * 0.025f)
+    drawCircle(Color(0xFFFFC56B), heroWidth * 0.055f, Offset(x + heroWidth * 0.22f, y - heroHeight * 0.58f))
+    drawCircle(Color.White.copy(alpha = 0.75f), heroWidth * 0.045f, Offset(x - heroWidth * 0.23f, y - heroHeight * 0.38f))
+    if (springActive) {
+        drawLine(Color(0xFF62D7AA), Offset(x - heroWidth * 0.16f, y + heroHeight * 0.50f), Offset(x - heroWidth * 0.16f, y + heroHeight * 0.58f), strokeWidth = heroHeight * 0.035f)
+        drawLine(Color(0xFF62D7AA), Offset(x + heroWidth * 0.16f, y + heroHeight * 0.50f), Offset(x + heroWidth * 0.16f, y + heroHeight * 0.58f), strokeWidth = heroHeight * 0.035f)
+    }
+}
+
 @Composable
 private fun DoodleJumpGame(onBack: () -> Unit) {
     var reset by remember { mutableIntStateOf(0) }
+    var doodleAnimTime by remember { mutableFloatStateOf(0f) }
     var playerX by remember { mutableFloatStateOf(0.50f) }
     var targetX by remember { mutableFloatStateOf(0.50f) }
     var playerY by remember { mutableFloatStateOf(0.67f) }
@@ -874,6 +943,7 @@ private fun DoodleJumpGame(onBack: () -> Unit) {
     val boardColors = MaterialTheme.colorScheme
 
     LaunchedEffect(reset) {
+        doodleAnimTime = 0f
         playerX = 0.50f
         targetX = 0.50f
         playerY = 0.67f
@@ -891,7 +961,8 @@ private fun DoodleJumpGame(onBack: () -> Unit) {
             delay(16)
             if (!gameOver) {
                 val step = 0.016f
-                val oldFoot = playerY + 0.035f
+                doodleAnimTime += step
+                val oldFoot = playerY + 0.086f
                 playerX += (targetX - playerX) * 0.16f
                 if (jetpackFrames > 0) {
                     jetpackFrames--
@@ -923,14 +994,14 @@ private fun DoodleJumpGame(onBack: () -> Unit) {
                         DoodlePowerType.SHIELD -> {
                             shieldReady = true
                             score += 50
-                            powerMessage = "Щит готов — спасёт от одного падения"
+                            powerMessage = "Щит готов - спасёт от одного падения"
                         }
                     }
                 }
 
                 if (velocityY > 0f) {
                     val landed = platforms.firstOrNull { platform ->
-                        oldFoot <= platform.y && playerY + 0.035f >= platform.y && abs(playerX - platform.x) < 0.15f
+                        oldFoot <= platform.y && playerY + 0.086f >= platform.y && abs(playerX - platform.x) < 0.15f
                     }
                     if (landed != null) {
                         velocityY = -1.15f
@@ -981,10 +1052,16 @@ private fun DoodleJumpGame(onBack: () -> Unit) {
             ) {
                 val width = size.width
                 val height = size.height
-                for (index in 0 until 13) {
+                for (index in 0 until 19) {
                     val starX = ((index * 73 + 29) % 101) / 100f * width
                     val starY = ((index * 47 + 13) % 97) / 100f * height
-                    drawCircle(boardColors.primary.copy(alpha = 0.14f), radius = 2.2f, center = Offset(starX, starY))
+                    val twinkle = 0.5f + 0.5f * sin(doodleAnimTime * (1.4f + index % 3 * 0.35f) + index)
+                    val radius = 1.2f + twinkle * 1.8f
+                    drawCircle(boardColors.primary.copy(alpha = 0.07f + twinkle * 0.16f), radius, Offset(starX, starY))
+                    if (index % 5 == 0) {
+                        drawLine(boardColors.primary.copy(alpha = twinkle * 0.18f), Offset(starX - radius * 2.3f, starY), Offset(starX + radius * 2.3f, starY), strokeWidth = 1f)
+                        drawLine(boardColors.primary.copy(alpha = twinkle * 0.18f), Offset(starX, starY - radius * 2.3f), Offset(starX, starY + radius * 2.3f), strokeWidth = 1f)
+                    }
                 }
                 platforms.forEachIndexed { index, platform ->
                     val screenY = platform.y - cameraY
@@ -992,6 +1069,12 @@ private fun DoodleJumpGame(onBack: () -> Unit) {
                         val platformWidth = width * 0.23f
                         val platformHeight = max(7f, height * 0.022f)
                         val left = platform.x * width - platformWidth / 2f
+                        drawRoundRect(
+                            color = Color(0xFF1D3E4B).copy(alpha = 0.11f),
+                            topLeft = Offset(left, screenY * height + platformHeight * 0.38f),
+                            size = Size(platformWidth, platformHeight * 0.8f),
+                            cornerRadius = CornerRadius(platformHeight / 2f)
+                        )
                         drawRoundRect(
                             color = if (index % 4 == 0) Color(0xFF55C794) else ArcadeGame.DOODLE_JUMP.accent,
                             topLeft = Offset(left, screenY * height),
@@ -1006,11 +1089,12 @@ private fun DoodleJumpGame(onBack: () -> Unit) {
                         )
                     }
                 }
-                powerups.forEach { item ->
-                    val y = item.y - cameraY
+                powerups.forEachIndexed { index, item ->
+                    val y = item.y - cameraY + sin(doodleAnimTime * 3f + index * 1.4f) * 0.007f
                     if (y in -0.08f..1.08f) {
                         val center = Offset(item.x * width, y * height)
-                        val radius = min(width, height) * 0.032f
+                        val radius = min(width, height) * (0.032f + 0.002f * sin(doodleAnimTime * 5f + index))
+                        drawCircle(ArcadeGame.DOODLE_JUMP.accent.copy(alpha = 0.09f + 0.06f * abs(sin(doodleAnimTime * 3f + index))), radius * 1.75f, center)
                         when (item.type) {
                             DoodlePowerType.SPRING -> {
                                 drawCircle(Color(0xFF62D7AA), radius, center)
@@ -1031,20 +1115,22 @@ private fun DoodleJumpGame(onBack: () -> Unit) {
                     }
                 }
                 val center = Offset(playerX * width, (playerY - cameraY) * height)
-                val radius = min(width, height) * 0.045f
-                if (shieldReady) drawCircle(Color(0xFF9886F2).copy(alpha = 0.8f), radius * 1.48f, center, style = Stroke(width = 3.4f))
-                if (jetpackFrames > 0) {
-                    drawRoundRect(Color(0xFFFFA452), Offset(center.x + radius * 0.55f, center.y - radius * 0.38f), Size(radius * 0.42f, radius * 0.8f), CornerRadius(radius * 0.12f))
-                    drawCircle(Color(0xFFFF7043), radius * 0.18f, Offset(center.x + radius * 0.76f, center.y + radius * 0.58f))
+                val heroWidth = min(width, height) * 0.15f
+                val heroHeight = min(width, height) * 0.16f
+                val glowPulse = 0.92f + 0.08f * (0.5f + 0.5f * sin(doodleAnimTime * 5f))
+                if (shieldReady) {
+                    drawCircle(Color(0xFF9886F2).copy(alpha = 0.12f), heroWidth * 0.72f * glowPulse, center)
+                    drawCircle(Color(0xFF9886F2).copy(alpha = 0.72f), heroWidth * 0.66f * glowPulse, center, style = Stroke(width = 3.4f))
                 }
-                drawCircle(Color(0xFFFFD66B), radius, center)
-                drawCircle(Color.White, radius * 0.22f, Offset(center.x - radius * 0.28f, center.y - radius * 0.12f))
-                drawCircle(Color.White, radius * 0.22f, Offset(center.x + radius * 0.28f, center.y - radius * 0.12f))
-                drawCircle(Color(0xFF263642), radius * 0.095f, Offset(center.x - radius * 0.25f, center.y - radius * 0.1f))
-                drawCircle(Color(0xFF263642), radius * 0.095f, Offset(center.x + radius * 0.31f, center.y - radius * 0.1f))
-                val legColor = if (springFrames > 0) Color(0xFF62D7AA) else Color(0xFFED8C53)
-                drawRoundRect(legColor, Offset(center.x - radius * 0.62f, center.y + radius * 0.73f), Size(radius * 0.58f, radius * 0.28f), CornerRadius(radius * 0.12f))
-                drawRoundRect(legColor, Offset(center.x + radius * 0.08f, center.y + radius * 0.73f), Size(radius * 0.58f, radius * 0.28f), CornerRadius(radius * 0.12f))
+                drawDoodleHero(
+                    center = center,
+                    heroWidth = heroWidth,
+                    heroHeight = heroHeight,
+                    animationTime = doodleAnimTime,
+                    lean = ((targetX - playerX) * 2.2f).coerceIn(-0.7f, 0.7f),
+                    jetpackActive = jetpackFrames > 0,
+                    springActive = springFrames > 0
+                )
             }
         }
         if (gameOver) Text("Прыжок окончен · $score очков", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -1054,7 +1140,7 @@ private fun DoodleJumpGame(onBack: () -> Unit) {
             else -> powerMessage
         }
         Text(activePowerText, style = MaterialTheme.typography.bodySmall, color = ArcadeGame.DOODLE_JUMP.accent, modifier = Modifier.align(Alignment.CenterHorizontally))
-        Text("Веди пальцем по полю — кнопки управления не нужны", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("Веди пальцем по полю - кнопки управления не нужны", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
         if (gameOver) Button(
             onClick = { reset++ },
             modifier = Modifier.fillMaxWidth(),
@@ -1152,7 +1238,7 @@ private fun TicTacToeGame(onBack: () -> Unit) {
             MiniStat("БОТ · O", botWins, MaterialTheme.colorScheme.primaryContainer)
             MiniStat("НИЧЬИ", draws, MaterialTheme.colorScheme.tertiaryContainer)
         }
-        Text("Бот просчитывает все продолжения; в 95% ходов играет идеально, но иногда (5%) может ошибиться — используй шанс!", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Бот просчитывает все продолжения; в 95% ходов играет идеально, но иногда (5%) может ошибиться - используй шанс!", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (roundOver) FilledTonalButton(
             onClick = { board = List(9) { TIC_EMPTY }; botTurn = false; status = "Ты ходишь первым · X" },
             modifier = Modifier.fillMaxWidth()
@@ -1206,7 +1292,7 @@ private fun BattleshipGame(onBack: () -> Unit) {
             return
         }
         if (!canPlaceNavalShip(playerFleet, cells)) {
-            message = "Нужен зазор в одну клетку — даже по диагонали"
+            message = "Нужен зазор в одну клетку - даже по диагонали"
             return
         }
         playerFleet = playerFleet + NavalShip(type.id, cells)
@@ -1329,7 +1415,7 @@ private fun BattleshipGame(onBack: () -> Unit) {
                 FilledTonalButton(onClick = { if (playerFleet.isNotEmpty()) { val undone = playerFleet.last(); playerFleet = playerFleet.dropLast(1); selectedShipId = undone.typeId; message = "${NAVAL_SHIP_TYPES[undone.typeId].name} снят" } }, modifier = Modifier.weight(1f), enabled = playerFleet.isNotEmpty()) { Text("Отменить последний") }
                 FilledTonalButton(onClick = ::randomizeFleet, modifier = Modifier.weight(1f)) { Text("Случайно") }
             }
-            Text("Корабли нельзя ставить вплотную — зазор обязателен и по диагонали. Попадание даёт ещё один выстрел.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Корабли нельзя ставить вплотную - зазор обязателен и по диагонали. Попадание даёт ещё один выстрел.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (playerFleet.size == NAVAL_SHIP_TYPES.size) Button(onClick = ::beginBattle, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = ArcadeGame.BATTLESHIP.accent)) { Text("Начать бой", color = Color.White) }
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -215,7 +215,7 @@ private fun computeHero(data: ScheduleData, nowMillis: Long): HeroState {
         val nextMonday = data.baseSchedule.firstOrNull()?.mapIndexedNotNull { index, lesson ->
             if (lesson.subject.isBlank()) null else LessonAt(index, lesson, Timetable.slots[index])
         }?.firstOrNull()
-        return HeroState(Mood.SUNDAY, "Воскресенье", "День для отдыха и перезагрузки.", "—", "никаких звонков", 0f, next = nextMonday)
+        return HeroState(Mood.SUNDAY, "Воскресенье", "День для отдыха и перезагрузки.", "-", "никаких звонков", 0f, next = nextMonday)
     }
 
     val minute = now.hour * 60.0 + now.minute + now.second / 60.0 + now.nano / 60_000_000_000.0
@@ -283,9 +283,9 @@ private fun computeHero(data: ScheduleData, nowMillis: Long): HeroState {
     }
 
     return if (previous != null) {
-        HeroState(Mood.DONE, "На сегодня всё", "Уроки закончились. Можно выдыхать.", "—", "отличного отдыха", 1f, current = previous)
+        HeroState(Mood.DONE, "На сегодня всё", "Уроки закончились. Можно выдыхать.", "-", "отличного отдыха", 1f, current = previous)
     } else {
-        HeroState(Mood.OFF, "Пустой день", "Добавь уроки в настройках или выбери пресет.", "—", "", 0f)
+        HeroState(Mood.OFF, "Пустой день", "Добавь уроки в настройках или выбери пресет.", "-", "", 0f)
     }
 }
 
@@ -451,7 +451,7 @@ internal fun ScheduleRoot(
             val week = ScheduleCodec.currentWeekId()
             if (current != null && current.overrideWeekId != week) {
                 persist(current.copy(overrideWeekId = week, overrides = emptyMap()))
-                snackbar.showSnackbar("Новая неделя — замены сброшены")
+                snackbar.showSnackbar("Новая неделя - замены сброшены")
             }
             delay(60_000)
         }
@@ -1008,7 +1008,7 @@ private fun HeroCard(state: HeroState, nowMillis: Long) {
                 }
                 Text(state.title, style = MaterialTheme.typography.headlineMedium, color = palette.onContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (state.detail.isNotBlank()) Text(state.detail, style = MaterialTheme.typography.titleMedium, color = palette.onContainer.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                state.current?.takeIf { state.mood != Mood.DONE }?.let { RoomBadge("ТВОЙ КАБИНЕТ", it.lesson.room.ifBlank { "—" }, palette) }
+                state.current?.takeIf { state.mood != Mood.DONE }?.let { RoomBadge("ТВОЙ КАБИНЕТ", it.lesson.room.ifBlank { "-" }, palette) }
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(state.timer, modifier = Modifier.graphicsLayer(scaleX = scale, scaleY = scale), style = MaterialTheme.typography.displayLarge, color = palette.accent, fontWeight = FontWeight.Black)
                     Text(state.timerCaption, style = MaterialTheme.typography.labelLarge, color = palette.onContainer.copy(alpha = 0.78f))
@@ -1076,7 +1076,7 @@ private fun NextCard(state: HeroState, palette: HeroPalette) {
             AppGlyphIcon(AppGlyph.NEXT, modifier = Modifier.padding(horizontal = 8.dp).size(24.dp), tint = palette.accent, cutout = palette.container)
             Column(horizontalAlignment = Alignment.End) {
                 Text("КАБИНЕТ", style = MaterialTheme.typography.labelSmall, color = palette.onContainer.copy(alpha = 0.68f))
-                Text(next?.lesson?.room?.ifBlank { "—" } ?: if (state.mood == Mood.SUNDAY) "—" else "⌂", style = MaterialTheme.typography.titleLarge, color = palette.onContainer, fontWeight = FontWeight.Black, maxLines = 1)
+                Text(next?.lesson?.room?.ifBlank { "-" } ?: if (state.mood == Mood.SUNDAY) "-" else "⌂", style = MaterialTheme.typography.titleLarge, color = palette.onContainer, fontWeight = FontWeight.Black, maxLines = 1)
             }
         }
     }
@@ -1146,7 +1146,7 @@ private fun LessonCard(item: LessonAt, isCurrent: Boolean, isNext: Boolean, isRe
                 Box(contentAlignment = Alignment.Center) { Text("${item.index + 1}", style = MaterialTheme.typography.titleMedium, color = accent, fontWeight = FontWeight.Black) }
             }
             Column(Modifier.weight(1f).padding(start = 11.dp)) {
-                Text("${item.slot.startText} – ${item.slot.endText}", style = MaterialTheme.typography.labelMedium, color = foreground.copy(alpha = 0.68f))
+                Text("${item.slot.startText} - ${item.slot.endText}", style = MaterialTheme.typography.labelMedium, color = foreground.copy(alpha = 0.68f))
                 Text(item.lesson.subject, style = MaterialTheme.typography.titleSmall, color = foreground, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(top = 5.dp)) {
                     if (isReplacement) SemanticTag("ЗАМЕНА", scheme.tertiaryContainer, scheme.onTertiaryContainer)
@@ -1156,7 +1156,7 @@ private fun LessonCard(item: LessonAt, isCurrent: Boolean, isNext: Boolean, isRe
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text("КАБИНЕТ", style = MaterialTheme.typography.labelSmall, color = foreground.copy(alpha = 0.62f))
-                Text(item.lesson.room.ifBlank { "—" }, style = MaterialTheme.typography.titleLarge, color = foreground, fontWeight = FontWeight.Black, maxLines = 1)
+                Text(item.lesson.room.ifBlank { "-" }, style = MaterialTheme.typography.titleLarge, color = foreground, fontWeight = FontWeight.Black, maxLines = 1)
             }
         }
     }
@@ -1172,12 +1172,26 @@ private fun SemanticTag(label: String, container: Color, onContainer: Color) {
 @Composable
 private fun NeuralNetworkScreen(modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val sparkleMotion = rememberInfiniteTransition(label = "neural-sparkle-motion")
+    val pulse by sparkleMotion.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(tween(1450, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "neural-sparkle-pulse"
+    )
+    val tilt by sparkleMotion.animateFloat(
+        initialValue = -3.5f,
+        targetValue = 3.5f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "neural-sparkle-tilt"
+    )
     Column(
         modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Surface(
+            modifier = Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse; rotationZ = tilt },
             shape = RoundedCornerShape(32.dp),
             color = colors.primaryContainer.copy(alpha = 0.58f),
             border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.16f))
@@ -1204,7 +1218,7 @@ private fun NeuralNetworkScreen(modifier: Modifier = Modifier) {
             fontWeight = FontWeight.ExtraBold
         )
         Text(
-            "Будущая нейросеть будет работать локально, без интернета — для развлечений.",
+            "Будущая нейросеть будет работать локально, без интернета - для развлечений.",
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             style = MaterialTheme.typography.bodyLarge,
             color = colors.onSurfaceVariant,
@@ -1229,6 +1243,19 @@ private fun NeuralNetworkScreen(modifier: Modifier = Modifier) {
 @Composable
 private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val navMotion = rememberInfiniteTransition(label = "neural-tab-motion")
+    val starPulse by navMotion.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(tween(1250, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "neural-tab-star-pulse"
+    )
+    val soonGlow by navMotion.animateFloat(
+        initialValue = 0.68f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1450, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "neural-tab-soon-glow"
+    )
     NavigationBar(containerColor = colors.surfaceContainer, tonalElevation = 3.dp) {
         NavigationBarItem(
             selected = screen == Screen.HOME,
@@ -1264,7 +1291,7 @@ private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
             icon = {
                 AppGlyphIcon(
                     AppGlyph.AI_STARS,
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.size(26.dp).graphicsLayer { scaleX = starPulse; scaleY = starPulse },
                     tint = if (screen == Screen.NEURAL) colors.onSecondaryContainer else colors.onSurfaceVariant,
                     cutout = colors.secondaryContainer
                 )
@@ -1272,7 +1299,7 @@ private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
             label = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text("Нейросеть", style = MaterialTheme.typography.labelSmall, color = if (screen == Screen.NEURAL) colors.onSurface else colors.onSurfaceVariant, maxLines = 1)
-                    Surface(shape = CircleShape, color = if (screen == Screen.NEURAL) colors.tertiaryContainer else colors.surfaceContainerHigh) {
+                    Surface(shape = CircleShape, color = if (screen == Screen.NEURAL) colors.tertiaryContainer else colors.surfaceContainerHigh, modifier = Modifier.graphicsLayer { alpha = soonGlow }) {
                         Text("СКОРО", modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp), fontSize = 7.sp, lineHeight = 8.sp, color = if (screen == Screen.NEURAL) colors.onTertiaryContainer else colors.onSurfaceVariant, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -1637,7 +1664,7 @@ private fun LessonEditorRow(index: Int, value: Lesson, onChange: (Lesson) -> Uni
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                     Text("${index + 1}", modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
                 }
-                Text("${Timetable.slots[index].startText} – ${Timetable.slots[index].endText}", modifier = Modifier.padding(start = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${Timetable.slots[index].startText} - ${Timetable.slots[index].endText}", modifier = Modifier.padding(start = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             OutlinedTextField(
                 value = value.subject,

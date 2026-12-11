@@ -7,7 +7,7 @@ A native Android school timetable built with Kotlin, Jetpack Compose, and Materi
 - Material 3 Expressive visual system with a softly layered surface backdrop, asymmetric rounded cards, animated day-selector shapes, vivid status colors, and clear editor hierarchy.
 - Live countdown for the current lesson or break, with expressive animations, timer pulse, critical-time shake, gradient hero card, animated progress, and page transitions.
 - Fixed bell schedule, animated day tabs, lesson rooms, and gap-aware break lengths.
-- A local **Игры** tab with six offline mini-games: Snake, Tetris, Block Blast, Doodle Jump, Tic-Tac-Toe, and Battleship. The adjacent **Нейросеть** tab is marked **СКОРО** and explains that the planned entertainment model will run locally without internet. Snake is swipe-controlled; Block Blast supports drag-and-drop with a snapping placement ghost, line-clear preview, and tap-to-place; Doodle Jump has spring, jetpack, and shield pickups. Tic-Tac-Toe uses full minimax with a 5% deliberate blunder chance. Battleship follows Russian paper-game fleet and turn rules with no-touch placement and a probability-density hunt/target AI. Game progress is session-only and never changes timetable data.
+- A local **Игры** tab with six offline mini-games: Snake, Tetris, Block Blast, Doodle Jump, Tic-Tac-Toe, and Battleship. The adjacent **Нейросеть** tab is marked **СКОРО** and explains that the planned entertainment model will run locally without internet. Snake is swipe-controlled; Block Blast supports drag-and-drop with a snapping placement ghost, line-clear preview, and tap-to-place; Doodle Jump has a custom little explorer character, animated limbs and twinkling effects, plus spring, jetpack, and shield pickups. Tic-Tac-Toe uses full minimax with a 5% deliberate blunder chance. Battleship follows Russian paper-game fleet and turn rules with no-touch placement and a probability-density hunt/target AI. Game progress is session-only and never changes timetable data.
 
 ### Game controls and rules
 
@@ -37,10 +37,10 @@ The workflow at `.github/workflows/build-apk.yml` runs unit tests and builds the
 
 Before the first workflow run, add these repository **Actions secrets**:
 
-- `RELEASE_KEYSTORE_BASE64` — base64-encoded contents of the private `.jks` update-signing key supplied separately from the source ZIP.
-- `RELEASE_KEYSTORE_PASSWORD` — keystore password.
-- `RELEASE_KEY_ALIAS` — `smart-school-release`.
-- `RELEASE_KEY_PASSWORD` — private-key password.
+- `RELEASE_KEYSTORE_BASE64` - base64-encoded contents of the private `.jks` update-signing key supplied separately from the source ZIP.
+- `RELEASE_KEYSTORE_PASSWORD` - keystore password.
+- `RELEASE_KEY_ALIAS` - `smart-school-release`.
+- `RELEASE_KEY_PASSWORD` - private-key password.
 
 Do not commit or put the keystore/passwords in the public repository or source ZIP. Keep a secure backup of the signing key: future APKs must be signed with the same key. The workflow fails rather than publishing with an ephemeral runner key if signing secrets are missing.
 
