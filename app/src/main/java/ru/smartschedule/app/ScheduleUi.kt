@@ -1365,26 +1365,44 @@ private data class NeuralPreviewChat(val id: Long, val title: String, val messag
 private data class NeuralPreviewState(val chats: List<NeuralPreviewChat>, val activeChatId: Long = 1L, val nextChatId: Long = 2L)
 private data class NeuralChatAction(val chatId: Long, val delete: Boolean)
 
-private fun markovStubReply(seed: String): String {
+private fun generateMarkovReply(prompt: String, contextSeed: String): String {
     val corpus = """
-        Сегодня хороший день для маленьких идей. Иногда перемена помогает увидеть расписание по-новому.
-        Я пока только заглушка, но даже случайные слова могут сложиться в неожиданную мысль.
-        Если спросить у облака дорогу, оно ответит дождём и чашкой горячего чая.
-        Новая привычка начинается с одного шага, а большой план иногда любит короткий перерыв.
-        В коридоре тихо, часы идут вперёд, и где-то рядом уже прячется смешная история.
-        Хороший вопрос открывает дверь, за которой сидит кот и рассуждает о математике.
-        Иногда ответ не обязан быть умным, достаточно чтобы он подарил повод улыбнуться.
-    """.trimIndent().split(Regex("\\s+"))
-    val transitions = corpus.windowed(2).groupBy({ it[0] }, { it[1] })
-    val random = kotlin.random.Random(seed.hashCode())
-    var word = corpus[random.nextInt(corpus.size)]
-    val result = mutableListOf<String>()
-    repeat(22) {
-        result += word
-        word = transitions[word]?.random(random) ?: corpus[random.nextInt(corpus.size)]
+        сегодня хороший день для маленьких идей иногда перемена помогает увидеть расписание по новому
+        я думаю что вопрос открывает дверь за которой может сидеть кот и рассуждать о математике
+        если спросить у облака дорогу оно ответит дождем и чашкой горячего чая
+        новая привычка начинается с одного шага а большой план иногда любит короткий перерыв
+        в коридоре тихо часы идут вперед и где то рядом уже прячется смешная история
+        хороший вопрос может привести к неожиданному ответу и подарить повод улыбнуться
+        иногда простая мысль становится началом интересного разговора о школе и друзьях
+        перемена подходит для отдыха прогулки и новых историй про роботов и космос
+        кот внимательно смотрит на задачу потом выбирает поспать и все равно находит решение
+    """.trimIndent().lowercase().let { text ->
+        Regex("[\\p{L}]+|[.!?]").findAll(text).map { it.value }.toList()
     }
-    val generated = result.joinToString(" ").replace(Regex("\\s+([,.!?])"), "$1")
-    return "Марковская цепь выдала: $generated"
+    val transitions = mutableMapOf<Pair<String, String>, MutableList<String>>()
+    corpus.windowed(3).forEach { window ->
+        transitions.getOrPut(window[0] to window[1]) { mutableListOf() }.add(window[2])
+    }
+    val random = kotlin.random.Random("$prompt:$contextSeed".hashCode())
+    val promptWords = Regex("[\\p{L}]+")
+        .findAll("$contextSeed $prompt".lowercase())
+        .map { it.value }
+        .toSet()
+    val keys = transitions.keys.filter { (first, second) ->
+        first.firstOrNull()?.isLetter() == true && second.firstOrNull()?.isLetter() == true
+    }
+    val relatedKeys = keys.filter { (first, second) -> first in promptWords || second in promptWords }
+    val start = (relatedKeys.ifEmpty { keys }).random(random)
+    var (first, second) = start
+    val result = mutableListOf(first, second)
+    for (step in 0 until 30) {
+        val next = transitions[first to second]?.random(random) ?: break
+        result += next
+        first = second
+        second = next
+    }
+    val generated = result.joinToString(" ").replace(Regex("\\s+([.!?])"), "$1")
+    return generated.replaceFirstChar { it.uppercaseChar() }
 }
 
 @Composable
@@ -1398,6 +1416,7 @@ private fun NeuralChatPreview(
     var showChatList by remember { mutableStateOf(false) }
     var modelsExpanded by remember { mutableStateOf(false) }
     var selectedModel by remember { mutableStateOf("Марковская цепь") }
+    var promptDraft by remember { mutableStateOf("") }
     var showNoModelsDialog by remember { mutableStateOf(false) }
     var openChatMenuId by remember { mutableStateOf<Long?>(null) }
     var chatAction by remember { mutableStateOf<NeuralChatAction?>(null) }
@@ -1424,13 +1443,25 @@ private fun NeuralChatPreview(
         }
         val current = state
         val chat = current.chats.firstOrNull { it.id == current.activeChatId } ?: return
-        val seed = "$prompt:${chat.messages.size}:${chat.id}"
+        val previousContext = chat.messages.takeLast(8).joinToString(" ") { it.text }
+        val seed = "$prompt:$previousContext:${chat.messages.size}:${chat.id}"
         val messages = chat.messages + listOf(
             NeuralPreviewMessage(System.nanoTime(), true, prompt),
-            NeuralPreviewMessage(System.nanoTime() + 1L, false, markovStubReply(seed))
+            NeuralPreviewMessage(System.nanoTime() + 1L, false, generateMarkovReply(prompt, seed))
         )
         val title = if (chat.messages.isEmpty() && chat.title == "Новый чат") prompt.take(28) else chat.title
         commitState(current.copy(chats = current.chats.map { if (it.id == chat.id) it.copy(title = title, messages = messages) else it }))
+    }
+
+    fun sendPrompt() {
+        val prompt = promptDraft.trim()
+        if (prompt.isEmpty()) return
+        if (selectedModel != "Марковская цепь") {
+            showNoModelsDialog = true
+            return
+        }
+        addMarkovExchange(prompt)
+        promptDraft = ""
     }
 
     Column(modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp)) {
@@ -1530,7 +1561,7 @@ private fun NeuralChatPreview(
                         }
                         Text("Чем займёмся?", style = MaterialTheme.typography.headlineSmall, color = colors.onSurface, fontWeight = FontWeight.Bold)
                         Text(
-                            "Это демо-заглушка на цепи Маркова, не настоящая языковая модель. Выбери пример, чтобы посмотреть, как устроен чат.",
+                            "Марковская цепь собирает ответы из переходов между словами. Напиши сообщение или выбери пример. Это простая статистическая модель, не большая языковая модель.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -1560,7 +1591,7 @@ private fun NeuralChatPreview(
                                     color = if (message.fromUser) colors.primaryContainer else colors.surfaceContainerHigh
                                 ) {
                                     Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        if (!message.fromUser) Text("МАРКОВ · ЗАГЛУШКА", style = MaterialTheme.typography.labelSmall, color = colors.tertiary, fontWeight = FontWeight.Bold)
+                                        if (!message.fromUser) Text("МАРКОВСКАЯ ЦЕПЬ",  style = MaterialTheme.typography.labelSmall, color = colors.tertiary, fontWeight = FontWeight.Bold)
                                         Text(message.text, style = MaterialTheme.typography.bodyMedium, color = if (message.fromUser) colors.onPrimaryContainer else colors.onSurface)
                                     }
                                 }
@@ -1570,9 +1601,6 @@ private fun NeuralChatPreview(
                 }
             }
 
-            TextButton(onClick = { addMarkovExchange("Продолжи случайную мысль") }, modifier = Modifier.align(Alignment.End)) {
-                Text("🎲 Ещё демо-ответ", color = colors.primary)
-            }
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -1594,7 +1622,7 @@ private fun NeuralChatPreview(
                                 Text("⌄", style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant)
                             }
                         }
-                        Text(if (selectedModel == "Ничего") "0 параметров" else "демо", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(if (selectedModel == "Ничего") "0 параметров" else "офлайн", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     }
                     DropdownMenu(expanded = modelsExpanded, onDismissRequest = { modelsExpanded = false }) {
                         Text("Модели", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, fontWeight = FontWeight.Bold)
@@ -1603,7 +1631,7 @@ private fun NeuralChatPreview(
                             text = {
                                 Column {
                                     Text("Марковская цепь", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
-                                    Text("Демо-заглушка · не языковая модель", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    Text("Локальная генерация по переходам слов", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                                 }
                             },
                             onClick = { selectedModel = "Марковская цепь"; modelsExpanded = false }
@@ -1618,20 +1646,36 @@ private fun NeuralChatPreview(
                             onClick = { selectedModel = "Ничего"; modelsExpanded = false }
                         )
                     }
-                    Surface(
-                        onClick = { showNoModelsDialog = true },
-                        shape = RoundedCornerShape(17.dp),
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f))
-                    ) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Спроси что-нибудь...", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                            Surface(shape = CircleShape, color = colors.primary.copy(alpha = 0.35f)) {
-                                Text("↑", Modifier.padding(horizontal = 11.dp, vertical = 5.dp), style = MaterialTheme.typography.titleMedium, color = colors.onPrimary, fontWeight = FontWeight.Bold)
+                    if (selectedModel == "Марковская цепь") {
+                        OutlinedTextField(
+                            value = promptDraft,
+                            onValueChange = { promptDraft = it.take(500) },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Напиши сообщение...") },
+                            trailingIcon = {
+                                TextButton(onClick = ::sendPrompt, enabled = promptDraft.isNotBlank()) {
+                                    Text("↑", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                }
+                            },
+                            maxLines = 4,
+                            shape = RoundedCornerShape(17.dp)
+                        )
+                    } else {
+                        Surface(
+                            onClick = { showNoModelsDialog = true },
+                            shape = RoundedCornerShape(17.dp),
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f))
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Спроси что-нибудь...", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                                Surface(shape = CircleShape, color = colors.primary.copy(alpha = 0.35f)) {
+                                    Text("↑", Modifier.padding(horizontal = 11.dp, vertical = 5.dp), style = MaterialTheme.typography.titleMedium, color = colors.onPrimary, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
-                    Text("Демо работает офлайн · цепь Маркова", Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    Text("Марковская цепь работает офлайн", Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
             }
         }
