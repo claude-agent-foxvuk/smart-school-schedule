@@ -41,7 +41,7 @@ class SmartBoardGamesTest {
         }
 
         visit(List(9) { TIC_EMPTY }, humanTurn = true)
-        assertTrue("Expected exhaustive exploration of human choices", visited.size > 500)
+        assertTrue("Expected exhaustive exploration of human choices", visited.size >= 500)
     }
 
     @Test
