@@ -13,24 +13,33 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -73,7 +82,9 @@ private enum class ArcadeGame(
     SNAKE("Змейка", "Собирай точки и не врежься в себя", Color(0xFF43A875), "Аркада · управление свайпом"),
     TETRIS("Тетрис", "Собирай линии из падающих фигур", Color(0xFF7972DB), "Головоломка · поворот фигур"),
     BLOCK_BLAST("Блок-бласт", "Заполняй ряды и столбцы блоками", Color(0xFFE58B59), "Пазл · ход за ходом"),
-    DOODLE_JUMP("Doodle Jump", "Прыгай выше по платформам", Color(0xFF2A9DB3), "Аркада · веди пальцем влево и вправо")
+    DOODLE_JUMP("Doodle Jump", "Прыгай выше по платформам", Color(0xFF2A9DB3), "Аркада · веди пальцем влево и вправо"),
+    TIC_TAC_TOE("Крестики-нолики", "Сыграй против безошибочного бота", Color(0xFF8966D8), "Стратегия · minimax без случайных ошибок"),
+    BATTLESHIP("Морской бой", "Найди и потопи весь вражеский флот", Color(0xFF328DB4), "Стратегия · поиск по вероятностной карте")
 }
 
 @Composable
@@ -108,7 +119,7 @@ private fun GameCatalog(onPlay: (ArcadeGame) -> Unit) {
                 Text("Игры", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
             }
             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
-                Text("4 игры", modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.Bold)
+                Text("6 игр", modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.Bold)
             }
         }
         Text("Небольшая перемена — время сыграть партию", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -182,6 +193,25 @@ private fun GameArtwork(game: ArcadeGame, modifier: Modifier = Modifier) {
                 drawCircle(Color(0xFF243744), 0.12f * unit, Offset(3.25f * unit, 3.1f * unit))
                 drawCircle(Color(0xFF243744), 0.12f * unit, Offset(3.75f * unit, 3.1f * unit))
             }
+            ArcadeGame.TIC_TAC_TOE -> {
+                for (line in 0..2) {
+                    val x = (2.1f + line * 1.25f) * unit
+                    val y = (2.1f + line * 1.25f) * unit
+                    if (line < 2) {
+                        drawLine(game.accent.copy(alpha = 0.4f), Offset((3.15f + line * 1.25f) * unit, 1.5f * unit), Offset((3.15f + line * 1.25f) * unit, 5.5f * unit), strokeWidth = unit * 0.09f)
+                        drawLine(game.accent.copy(alpha = 0.4f), Offset(1.5f * unit, (3.15f + line * 1.25f) * unit), Offset(5.5f * unit, (3.15f + line * 1.25f) * unit), strokeWidth = unit * 0.09f)
+                    }
+                    if (line == 0) drawLine(Color(0xFFE77C8B), Offset(x, y), Offset(x + 0.72f * unit, y + 0.72f * unit), strokeWidth = unit * 0.16f)
+                    if (line == 1) drawCircle(game.accent, 0.38f * unit, Offset(x + 0.35f * unit, y + 0.35f * unit), style = Stroke(width = unit * 0.15f))
+                }
+            }
+            ArcadeGame.BATTLESHIP -> {
+                for (row in 0..5) for (col in 0..5) {
+                    val color = if (row == 2 && col in 1..4) game.accent else Color(0xFF85C9E5).copy(alpha = 0.28f)
+                    drawRoundRect(color, Offset((0.8f + col * 0.9f) * unit, (0.8f + row * 0.9f) * unit), Size(unit * 0.72f, unit * 0.72f), CornerRadius(unit * 0.12f))
+                }
+                drawCircle(Color(0xFFFF8A78), unit * 0.24f, Offset(4.4f * unit, 4.2f * unit))
+            }
         }
     }
 }
@@ -193,11 +223,13 @@ private fun GameSession(game: ArcadeGame, onBack: () -> Unit) {
         ArcadeGame.TETRIS -> TetrisGame(onBack)
         ArcadeGame.BLOCK_BLAST -> BlockBlastGame(onBack)
         ArcadeGame.DOODLE_JUMP -> DoodleJumpGame(onBack)
+        ArcadeGame.TIC_TAC_TOE -> TicTacToeGame(onBack)
+        ArcadeGame.BATTLESHIP -> BattleshipGame(onBack)
     }
 }
 
 @Composable
-private fun GameSessionColumn(game: ArcadeGame, score: Int, onBack: () -> Unit, scrollEnabled: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+private fun GameSessionColumn(game: ArcadeGame, score: Int, onBack: () -> Unit, scoreLabel: String = "ОЧКИ", scrollEnabled: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxSize()
             .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.surfaceContainerLow)))
@@ -213,17 +245,17 @@ private fun GameSessionColumn(game: ArcadeGame, score: Int, onBack: () -> Unit, 
                 Text(game.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                 Text(game.description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            ScoreBadge(score)
+            ScoreBadge(score, scoreLabel)
         }
         content()
     }
 }
 
 @Composable
-private fun ScoreBadge(score: Int) {
+private fun ScoreBadge(score: Int, label: String) {
     Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("ОЧКИ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.72f), fontSize = 9.sp)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.72f), fontSize = 9.sp)
             Text(score.toString(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.Black)
         }
     }
@@ -479,78 +511,165 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlockCell(color
     drawRoundRect(Color.White.copy(alpha = 0.2f), Offset(x + inset * 1.5f, y + inset * 1.5f), Size(cell - inset * 3, cell * 0.18f), CornerRadius(cell * 0.1f))
 }
 
-private data class BlastPiece(val blocks: List<Pair<Int, Int>>) {
+private data class BlastShape(val id: Int, val blocks: List<Pair<Int, Int>>) {
     val width: Int get() = (blocks.maxOfOrNull { it.first } ?: 0) + 1
     val height: Int get() = (blocks.maxOfOrNull { it.second } ?: 0) + 1
 }
+private data class BlastPiece(val shape: BlastShape, val color: Color) {
+    val blocks: List<Pair<Int, Int>> get() = shape.blocks
+    val width: Int get() = shape.width
+    val height: Int get() = shape.height
+}
 private const val BLAST_SIZE = 8
-private val BLAST_SHAPES = listOf(
-    BlastPiece(listOf(0 to 0)),
-    BlastPiece(listOf(0 to 0, 1 to 0)),
-    BlastPiece(listOf(0 to 0, 0 to 1)),
-    BlastPiece(listOf(0 to 0, 1 to 0, 2 to 0)),
-    BlastPiece(listOf(0 to 0, 0 to 1, 0 to 2)),
-    BlastPiece(listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1)),
-    BlastPiece(listOf(0 to 0, 1 to 0, 2 to 0, 1 to 1)),
-    BlastPiece(listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2)),
-    BlastPiece(listOf(0 to 0, 1 to 0, 2 to 0, 0 to 1, 1 to 1, 2 to 1))
+private val BLAST_SHAPE_TEMPLATES = listOf(
+    listOf(0 to 0),
+    listOf(0 to 0, 1 to 0), listOf(0 to 0, 0 to 1),
+    listOf(0 to 0, 1 to 0, 2 to 0), listOf(0 to 0, 0 to 1, 0 to 2),
+    listOf(0 to 0, 1 to 0, 2 to 0, 3 to 0), listOf(0 to 0, 0 to 1, 0 to 2, 0 to 3),
+    listOf(0 to 0, 1 to 0, 2 to 0, 3 to 0, 4 to 0), listOf(0 to 0, 0 to 1, 0 to 2, 0 to 3, 0 to 4),
+    listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1),
+    listOf(0 to 0, 1 to 0, 2 to 0, 0 to 1, 1 to 1, 2 to 1),
+    listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1, 0 to 2, 1 to 2),
+    listOf(0 to 0, 1 to 0, 2 to 0, 0 to 1, 1 to 1, 2 to 1),
+    listOf(0 to 0, 1 to 0, 2 to 0, 0 to 1, 1 to 1, 2 to 1, 0 to 2, 1 to 2, 2 to 2),
+    listOf(0 to 0, 1 to 0, 2 to 0, 0 to 1, 1 to 1, 2 to 1, 0 to 2, 1 to 2, 2 to 2),
+    listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1, 2 to 1, 2 to 2),
+    listOf(0 to 0, 1 to 0, 2 to 0, 1 to 1, 1 to 2),
+    listOf(0 to 0, 0 to 1, 1 to 1), listOf(1 to 0, 0 to 1, 1 to 1),
+    listOf(0 to 0, 1 to 0, 1 to 1), listOf(1 to 0, 0 to 1, 1 to 1),
+    listOf(0 to 0, 0 to 1, 0 to 2, 1 to 2), listOf(1 to 0, 1 to 1, 0 to 2, 1 to 2),
+    listOf(0 to 0, 1 to 0, 2 to 0, 0 to 1, 0 to 2), listOf(0 to 0, 1 to 0, 1 to 1, 1 to 2),
+    listOf(0 to 0, 1 to 0, 2 to 0, 2 to 1, 2 to 2), listOf(0 to 0, 0 to 1, 0 to 2, 1 to 0),
+    listOf(1 to 0, 2 to 0, 0 to 1, 1 to 1), listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2),
+    listOf(0 to 0, 1 to 0, 1 to 1, 2 to 1), listOf(1 to 0, 0 to 1, 1 to 1, 0 to 2),
+    listOf(0 to 0, 1 to 0, 2 to 0, 1 to 1), listOf(0 to 0, 0 to 1, 1 to 1, 0 to 2),
+    listOf(0 to 0, 1 to 0, 1 to 1, 1 to 2), listOf(1 to 0, 0 to 1, 1 to 1, 2 to 1),
+    listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2), listOf(1 to 0, 1 to 1, 0 to 1, 0 to 2),
+    listOf(0 to 0, 1 to 0, 1 to 1, 2 to 1), listOf(1 to 0, 0 to 1, 1 to 1, 0 to 2)
+).distinct().mapIndexed { index, cells -> BlastShape(index, cells) }
+private val BLAST_PIECE_COLORS = listOf(
+    Color(0xFF39A9DB), Color(0xFFEC8B52), Color(0xFF4FB68B),
+    Color(0xFF9873D2), Color(0xFFE16C83), Color(0xFFD3AD48)
 )
-private fun randomBlastTray(): List<BlastPiece?> = List(3) { BLAST_SHAPES.random() }
-private fun canFitBlast(board: List<List<Boolean>>, piece: BlastPiece, left: Int, top: Int): Boolean = piece.blocks.all { (dx, dy) ->
+
+private fun canFitBlast(board: List<List<Boolean>>, piece: BlastShape, left: Int, top: Int): Boolean = piece.blocks.all { (dx, dy) ->
     val x = left + dx
     val y = top + dy
     x in 0 until BLAST_SIZE && y in 0 until BLAST_SIZE && !board[y][x]
 }
 
+private fun canFitBlast(board: List<List<Boolean>>, piece: BlastPiece, left: Int, top: Int): Boolean =
+    canFitBlast(board, piece.shape, left, top)
+
+private fun blastHasAnyFit(board: List<List<Boolean>>, shape: BlastShape): Boolean =
+    (0 until BLAST_SIZE).any { row -> (0 until BLAST_SIZE).any { col -> canFitBlast(board, shape, col, row) } }
+
+/** Deals three fixed-orientation pieces, preferring trays where all three currently fit. */
+private fun randomBlastTray(board: List<List<Boolean>>): List<BlastPiece>? {
+    val fittingShapes = BLAST_SHAPE_TEMPLATES.filter { blastHasAnyFit(board, it) }
+    if (fittingShapes.isEmpty()) return null
+    var chosen: List<BlastShape>? = null
+    var fallback: List<BlastShape>? = null
+    for (attempt in 0 until 80) {
+        val candidate = List(3) { BLAST_SHAPE_TEMPLATES.random() }
+        if (fallback == null && candidate.any { it in fittingShapes }) fallback = candidate
+        if (candidate.all { it in fittingShapes }) {
+            chosen = candidate
+            break
+        }
+    }
+    val shapes = chosen ?: fallback ?: listOf(fittingShapes.random(), BLAST_SHAPE_TEMPLATES.random(), BLAST_SHAPE_TEMPLATES.random())
+    val colors = BLAST_PIECE_COLORS.shuffled().take(3)
+    return shapes.mapIndexed { index, shape -> BlastPiece(shape, colors[index]) }
+}
+
+private fun blastOrigin(anchorCol: Int, anchorRow: Int, piece: BlastPiece): Pair<Int, Int> =
+    (anchorCol - piece.width / 2).coerceIn(0, BLAST_SIZE - piece.width) to
+        (anchorRow - piece.height / 2).coerceIn(0, BLAST_SIZE - piece.height)
+
 @Composable
 private fun BlockBlastGame(onBack: () -> Unit) {
-    var board by remember { mutableStateOf(List(BLAST_SIZE) { List(BLAST_SIZE) { false } }) }
-    var tray by remember { mutableStateOf(randomBlastTray()) }
+    val emptyBoard = remember { List(BLAST_SIZE) { List(BLAST_SIZE) { false } } }
+    var board by remember { mutableStateOf(emptyBoard) }
+    var tray by remember { mutableStateOf<List<BlastPiece?>>(randomBlastTray(emptyBoard).orEmpty()) }
     var selected by remember { mutableIntStateOf(0) }
     var score by remember { mutableIntStateOf(0) }
+    var combo by remember { mutableIntStateOf(0) }
+    var turnsWithoutClear by remember { mutableIntStateOf(0) }
+    var linesCleared by remember { mutableIntStateOf(0) }
     var gameOver by remember { mutableStateOf(false) }
-    var hint by remember { mutableStateOf("Зажми блок внизу и перетащи его на поле") }
+    var hint by remember { mutableStateOf("Зажми фигуру внизу и перетащи на поле") }
     var dragPosition by remember { mutableStateOf<Offset?>(null) }
     var dragPieceIndex by remember { mutableIntStateOf(-1) }
+    var flashRows by remember { mutableStateOf(emptySet<Int>()) }
+    var flashCols by remember { mutableStateOf(emptySet<Int>()) }
 
     val boardColors = MaterialTheme.colorScheme
-    fun anyMoves(nextBoard: List<List<Boolean>>, nextTray: List<BlastPiece?>): Boolean = nextTray.filterNotNull().any { candidate ->
-        (0 until BLAST_SIZE).any { row -> (0 until BLAST_SIZE).any { col -> canFitBlast(nextBoard, candidate, col, row) } }
+    fun anyMoves(nextBoard: List<List<Boolean>>, pieces: List<BlastPiece?>): Boolean = pieces.filterNotNull().any { piece ->
+        (0 until BLAST_SIZE).any { row -> (0 until BLAST_SIZE).any { col -> canFitBlast(nextBoard, piece, col, row) } }
     }
 
-    fun placeAt(row: Int, col: Int) {
+    fun placeAt(anchorRow: Int, anchorCol: Int, pieceIndex: Int = selected) {
         if (gameOver) return
-        val piece = tray.getOrNull(selected) ?: return
-        val left = col - (piece.width - 1) / 2
-        val top = row - (piece.height - 1) / 2
+        val piece = tray.getOrNull(pieceIndex) ?: return
+        val (left, top) = blastOrigin(anchorCol, anchorRow, piece)
         if (!canFitBlast(board, piece, left, top)) {
-            hint = "Сюда фигура не помещается"
+            hint = "Здесь фигура пересекается с блоками"
             return
         }
         val placed = board.map { it.toMutableList() }
         piece.blocks.forEach { (dx, dy) -> placed[top + dy][left + dx] = true }
-        val fullRows = (0 until BLAST_SIZE).filter { y -> placed[y].all { it } }.toSet()
-        val fullCols = (0 until BLAST_SIZE).filter { x -> (0 until BLAST_SIZE).all { y -> placed[y][x] } }.toSet()
-        fullRows.forEach { y -> for (x in 0 until BLAST_SIZE) placed[y][x] = false }
-        fullCols.forEach { x -> for (y in 0 until BLAST_SIZE) placed[y][x] = false }
+        val fullRows = (0 until BLAST_SIZE).filter { row -> placed[row].all { it } }.toSet()
+        val fullCols = (0 until BLAST_SIZE).filter { col -> (0 until BLAST_SIZE).all { row -> placed[row][col] } }.toSet()
+        fullRows.forEach { row -> for (col in 0 until BLAST_SIZE) placed[row][col] = false }
+        fullCols.forEach { col -> for (row in 0 until BLAST_SIZE) placed[row][col] = false }
         board = placed.map { it.toList() }
-        score += piece.blocks.size * 10 + (fullRows.size + fullCols.size) * 50
-        val leftOver = tray.toMutableList().also { it[selected] = null }
-        if (leftOver.all { it == null }) {
-            tray = randomBlastTray()
-            selected = 0
-            hint = if (fullRows.isNotEmpty() || fullCols.isNotEmpty()) "Отличная серия! Ряды очищены" else "Новая тройка фигур готова"
+
+        val clearCount = fullRows.size + fullCols.size
+        score += piece.blocks.size
+        if (clearCount > 0) {
+            combo = if (combo > 0 && turnsWithoutClear <= 2) combo + 1 else 1
+            score += 10 * clearCount * clearCount * combo
+            linesCleared += clearCount
+            turnsWithoutClear = 0
+            flashRows = fullRows
+            flashCols = fullCols
+            hint = if (combo > 1) "Комбо ×$combo · очищено линий: $clearCount" else "Линия очищена · отлично!"
         } else {
-            tray = leftOver
-            selected = leftOver.indexOfFirst { it != null }.coerceAtLeast(0)
-            hint = when {
-                fullRows.isNotEmpty() || fullCols.isNotEmpty() -> "Комбо! Ряды и столбцы очищены"
-                else -> "Хороший ход — выбери следующую фигуру"
-            }
-            if (!anyMoves(board, tray)) {
+            turnsWithoutClear++
+            if (turnsWithoutClear >= 3) combo = 0
+            flashRows = emptySet()
+            flashCols = emptySet()
+            hint = if (combo > 0) "Комбо ×$combo · успей очистить линию за 2 хода" else "Хороший ход · заполняй ряды или столбцы"
+        }
+
+        val remaining = tray.toMutableList().also { it[pieceIndex] = null }
+        if (remaining.all { it == null }) {
+            val nextTray = randomBlastTray(board)
+            if (nextTray == null) {
+                tray = remaining
                 gameOver = true
-                hint = "Ходы закончились · попробуй новую партию"
+                hint = "Ходов больше нет · счёт $score"
+            } else {
+                tray = nextTray
+                selected = 0
+                hint = if (clearCount > 0) "Новая тройка готова · комбо ×$combo" else "Новая тройка фигур готова"
             }
+        } else {
+            tray = remaining
+            selected = remaining.indexOfFirst { it != null }.coerceAtLeast(0)
+            if (!anyMoves(board, remaining)) {
+                gameOver = true
+                hint = "Ни одна оставшаяся фигура не помещается · счёт $score"
+            }
+        }
+    }
+
+    LaunchedEffect(flashRows, flashCols) {
+        if (flashRows.isNotEmpty() || flashCols.isNotEmpty()) {
+            delay(180)
+            flashRows = emptySet()
+            flashCols = emptySet()
         }
     }
 
@@ -584,13 +703,12 @@ private fun BlockBlastGame(onBack: () -> Unit) {
                                 val pieceIndex = dragPieceIndex.takeIf { it in 0..2 }
                                     ?: floor(from.x / (slotWidth + gap)).toInt().coerceIn(0, 2)
                                 val cell = min(size.width.toFloat() / BLAST_SIZE, boardHeightPx / BLAST_SIZE)
-                                val left = (size.width - cell * BLAST_SIZE) / 2f
+                                val left = (size.width.toFloat() - cell * BLAST_SIZE) / 2f
                                 val top = (boardHeightPx - cell * BLAST_SIZE) / 2f
                                 val col = floor((to.x - left) / cell).toInt()
                                 val row = floor((to.y - top) / cell).toInt()
                                 if (tray.getOrNull(pieceIndex) != null && col in 0 until BLAST_SIZE && row in 0 until BLAST_SIZE) {
-                                    selected = pieceIndex
-                                    placeAt(row, col)
+                                    placeAt(row, col, pieceIndex)
                                 }
                             }
                             dragStart = null
@@ -615,6 +733,16 @@ private fun BlockBlastGame(onBack: () -> Unit) {
                         Modifier.fillMaxWidth().height(318.dp)
                             .clip(RoundedCornerShape(20.dp))
                             .background(boardColors.surfaceContainer)
+                            .pointerInput(board, tray, selected, gameOver) {
+                                detectTapGestures { tap ->
+                                    val cell = min(size.width.toFloat() / BLAST_SIZE, size.height.toFloat() / BLAST_SIZE)
+                                    val left = (size.width - cell * BLAST_SIZE) / 2f
+                                    val top = (size.height - cell * BLAST_SIZE) / 2f
+                                    val col = floor((tap.x - left) / cell).toInt()
+                                    val row = floor((tap.y - top) / cell).toInt()
+                                    if (col in 0 until BLAST_SIZE && row in 0 until BLAST_SIZE) placeAt(row, col)
+                                }
+                            }
                     ) {
                         val cell = min(size.width / BLAST_SIZE, size.height / BLAST_SIZE)
                         val left = (size.width - cell * BLAST_SIZE) / 2f
@@ -624,13 +752,16 @@ private fun BlockBlastGame(onBack: () -> Unit) {
                             val color = if (board[row][col]) ArcadeGame.BLOCK_BLAST.accent else boardColors.outlineVariant.copy(alpha = 0.18f)
                             drawRoundRect(color, Offset(left + col * cell + inset, top + row * cell + inset), Size(cell - inset * 2, cell - inset * 2), CornerRadius(cell * 0.18f))
                             if (board[row][col]) drawRoundRect(Color.White.copy(alpha = 0.22f), Offset(left + col * cell + inset * 1.5f, top + row * cell + inset * 1.5f), Size(cell - inset * 3, cell * 0.15f), CornerRadius(cell * 0.1f))
+                            if (row in flashRows || col in flashCols) {
+                                drawRoundRect(Color.White.copy(alpha = 0.58f), Offset(left + col * cell + inset, top + row * cell + inset), Size(cell - inset * 2, cell - inset * 2), CornerRadius(cell * 0.18f))
+                            }
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         tray.forEachIndexed { index, piece ->
                             val isSelected = index == selected && piece != null
                             val selectedColor by animateColorAsState(
-                                if (isSelected) ArcadeGame.BLOCK_BLAST.accent.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                if (isSelected) piece?.color?.copy(alpha = 0.22f) ?: MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerHigh,
                                 label = "blast-piece-selection-$index"
                             )
                             Surface(
@@ -638,7 +769,7 @@ private fun BlockBlastGame(onBack: () -> Unit) {
                                 modifier = Modifier.weight(1f).height(96.dp),
                                 shape = RoundedCornerShape(18.dp),
                                 color = selectedColor,
-                                border = if (isSelected) androidx.compose.foundation.BorderStroke(1.5.dp, ArcadeGame.BLOCK_BLAST.accent) else null
+                                border = if (isSelected) androidx.compose.foundation.BorderStroke(1.5.dp, piece!!.color) else null
                             ) {
                                 if (piece == null) Box(contentAlignment = Alignment.Center) { Text("✓", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 else Canvas(Modifier.fillMaxSize().padding(10.dp)) {
@@ -648,7 +779,7 @@ private fun BlockBlastGame(onBack: () -> Unit) {
                                     val left = (size.width - width) / 2f
                                     val top = (size.height - height) / 2f
                                     piece.blocks.forEach { (x, y) ->
-                                        drawRoundRect(ArcadeGame.BLOCK_BLAST.accent, Offset(left + x * cell, top + y * cell), Size(cell * 0.86f, cell * 0.86f), CornerRadius(cell * 0.2f))
+                                        drawRoundRect(piece.color, Offset(left + x * cell, top + y * cell), Size(cell * 0.86f, cell * 0.86f), CornerRadius(cell * 0.2f))
                                     }
                                 }
                             }
@@ -664,38 +795,45 @@ private fun BlockBlastGame(onBack: () -> Unit) {
                         val top = (boardHeightPx - cell * BLAST_SIZE) / 2f
                         val anchorCol = floor((previewPoint.x - left) / cell).toInt()
                         val anchorRow = floor((previewPoint.y - top) / cell).toInt()
-                        val originCol = anchorCol - (previewPiece.width - 1) / 2
-                        val originRow = anchorRow - (previewPiece.height - 1) / 2
-                        val valid = previewPiece.blocks.all { (dx, dy) ->
-                            val col = originCol + dx
-                            val row = originRow + dy
-                            col in 0 until BLAST_SIZE && row in 0 until BLAST_SIZE && !board[row][col]
+                        val (originCol, originRow) = blastOrigin(anchorCol, anchorRow, previewPiece)
+                        val valid = canFitBlast(board, previewPiece, originCol, originRow)
+                        val ghostColor = if (valid) previewPiece.color.copy(alpha = 0.58f) else Color(0xFFE65B61).copy(alpha = 0.58f)
+                        if (valid) {
+                            val simulated = board.map { it.toMutableList() }
+                            previewPiece.blocks.forEach { (dx, dy) -> simulated[originRow + dy][originCol + dx] = true }
+                            val completedRows = (0 until BLAST_SIZE).filter { simulated[it].all { cell -> cell } }
+                            val completedCols = (0 until BLAST_SIZE).filter { col -> (0 until BLAST_SIZE).all { row -> simulated[row][col] } }
+                            completedRows.forEach { row -> drawRoundRect(Color(0xFF75E0A5).copy(alpha = 0.22f), Offset(left, top + row * cell), Size(cell * BLAST_SIZE, cell), CornerRadius(cell * 0.18f)) }
+                            completedCols.forEach { col -> drawRoundRect(Color(0xFF75E0A5).copy(alpha = 0.22f), Offset(left + col * cell, top), Size(cell, cell * BLAST_SIZE), CornerRadius(cell * 0.18f)) }
                         }
-                        val ghostColor = if (valid) ArcadeGame.BLOCK_BLAST.accent.copy(alpha = 0.58f) else Color(0xFFE65B61).copy(alpha = 0.58f)
                         previewPiece.blocks.forEach { (dx, dy) ->
-                            val col = originCol + dx
-                            val row = originRow + dy
-                            if (col in 0 until BLAST_SIZE && row in 0 until BLAST_SIZE) {
-                                val inset = cell * 0.12f
-                                drawRoundRect(ghostColor, Offset(left + col * cell + inset, top + row * cell + inset), Size(cell - 2 * inset, cell - 2 * inset), CornerRadius(cell * 0.22f))
-                            }
+                            val inset = cell * 0.12f
+                            drawRoundRect(ghostColor, Offset(left + (originCol + dx) * cell + inset, top + (originRow + dy) * cell + inset), Size(cell - 2 * inset, cell - 2 * inset), CornerRadius(cell * 0.22f))
                         }
                     }
                 }
             }
         }
         Text(hint, style = MaterialTheme.typography.bodySmall, color = if (gameOver) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Линий очищено: $linesCleared", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (combo > 0) Text("КОМБО ×$combo", style = MaterialTheme.typography.labelMedium, color = ArcadeGame.BLOCK_BLAST.accent, fontWeight = FontWeight.Bold)
+        }
         if (gameOver) Button(onClick = {
             board = List(BLAST_SIZE) { List(BLAST_SIZE) { false } }
-            tray = randomBlastTray()
+            tray = randomBlastTray(board).orEmpty()
             selected = 0
             score = 0
+            combo = 0
+            turnsWithoutClear = 0
+            linesCleared = 0
             gameOver = false
-            hint = "Перетащи фигуру на поле"
+            hint = "Зажми фигуру внизу и перетащи на поле"
         }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = ArcadeGame.BLOCK_BLAST.accent)) { Text("Новая партия", color = Color.White) }
-        else Text("Зажми фигуру внизу и перетащи её на поле", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+        else Text("Можно перетащить или выбрать фигуру и коснуться клетки-позиции", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
+
 
 private data class DoodlePlatform(val x: Float, val y: Float)
 private enum class DoodlePowerType { SPRING, JETPACK, SHIELD }
@@ -922,5 +1060,353 @@ private fun DoodleJumpGame(onBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = ArcadeGame.DOODLE_JUMP.accent)
         ) { Text("Прыгнуть снова", color = Color.White) }
+    }
+}
+
+@Composable
+private fun TicTacToeGame(onBack: () -> Unit) {
+    var board by remember { mutableStateOf(List(9) { TIC_EMPTY }) }
+    var botTurn by remember { mutableStateOf(false) }
+    var humanWins by remember { mutableIntStateOf(0) }
+    var botWins by remember { mutableIntStateOf(0) }
+    var draws by remember { mutableIntStateOf(0) }
+    var status by remember { mutableStateOf("Ты ходишь первым · X") }
+    val winner = ticTacToeWinner(board)
+    val draw = winner == null && board.none { it == TIC_EMPTY }
+    val roundOver = winner != null || draw
+    val winningCells = ticTacToeWinningLine(board)?.toSet().orEmpty()
+
+    LaunchedEffect(board, botTurn) {
+        if (botTurn && winner == null && board.any { it == TIC_EMPTY }) {
+            delay(360)
+            val move = ticTacToeBestMove(board)
+            if (move >= 0) {
+                val next = board.toMutableList().also { it[move] = TIC_BOT }
+                board = next
+                when {
+                    ticTacToeWinner(next) == TIC_BOT -> { botWins++; status = "Бот нашёл победную комбинацию" }
+                    next.none { it == TIC_EMPTY } -> { draws++; status = "Ничья · бот не допускает поражения" }
+                    else -> status = "Твой ход · найди способ не проиграть"
+                }
+            }
+            botTurn = false
+        }
+    }
+
+    fun play(cell: Int) {
+        if (botTurn || board[cell] != TIC_EMPTY || roundOver) return
+        val next = board.toMutableList().also { it[cell] = TIC_HUMAN }
+        board = next
+        when {
+            ticTacToeWinner(next) == TIC_HUMAN -> { humanWins++; status = "Ты победил! Такого почти не бывает против идеальной игры" }
+            next.none { it == TIC_EMPTY } -> { draws++; status = "Ничья · идеальная защита с обеих сторон" }
+            else -> { botTurn = true; status = "Бот просчитывает все продолжения…" }
+        }
+    }
+
+    GameSessionColumn(ArcadeGame.TIC_TAC_TOE, humanWins, onBack, scoreLabel = "ПОБЕДЫ", scrollEnabled = false) {
+        Surface(color = ArcadeGame.TIC_TAC_TOE.accent.copy(alpha = 0.1f), shape = RoundedCornerShape(18.dp)) {
+            Text(status, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            for (row in 0..2) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    for (col in 0..2) {
+                        val cell = row * 3 + col
+                        val mark = board[cell]
+                        val highlighted = cell in winningCells
+                        val container by animateColorAsState(
+                            when {
+                                highlighted -> ArcadeGame.TIC_TAC_TOE.accent.copy(alpha = 0.24f)
+                                mark == TIC_HUMAN -> MaterialTheme.colorScheme.secondaryContainer
+                                mark == TIC_BOT -> MaterialTheme.colorScheme.primaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            label = "tic-cell-$cell"
+                        )
+                        Surface(
+                            onClick = { play(cell) },
+                            enabled = mark == TIC_EMPTY && !botTurn && !roundOver,
+                            modifier = Modifier.weight(1f).aspectRatio(1f),
+                            shape = RoundedCornerShape(if (highlighted) 27.dp else 20.dp),
+                            color = container,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, ArcadeGame.TIC_TAC_TOE.accent.copy(alpha = if (mark == TIC_EMPTY) 0.12f else 0.32f))
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                AnimatedContent(targetState = mark, label = "tic-mark-$cell") { visibleMark ->
+                                    Text(
+                                        when (visibleMark) { TIC_HUMAN -> "×"; TIC_BOT -> "○"; else -> "" },
+                                        style = MaterialTheme.typography.displayLarge,
+                                        color = if (visibleMark == TIC_HUMAN) MaterialTheme.colorScheme.secondary else ArcadeGame.TIC_TAC_TOE.accent,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MiniStat("ТЫ · X", humanWins, MaterialTheme.colorScheme.secondaryContainer)
+            MiniStat("БОТ · O", botWins, MaterialTheme.colorScheme.primaryContainer)
+            MiniStat("НИЧЬИ", draws, MaterialTheme.colorScheme.tertiaryContainer)
+        }
+        Text("Бот перебирает все возможные продолжения и играет безошибочно: выиграть у него нельзя, но можно добиться ничьей.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (roundOver) FilledTonalButton(
+            onClick = { board = List(9) { TIC_EMPTY }; botTurn = false; status = "Ты ходишь первым · X" },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Новая партия") }
+    }
+}
+
+@Composable
+private fun RowScope.MiniStat(label: String, value: Int, color: Color) {
+    Surface(modifier = Modifier.weight(1f), color = color, shape = RoundedCornerShape(15.dp)) {
+        Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+            Text(value.toString(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+private enum class SeaBattlePhase { SETUP, HUMAN_TURN, BOT_TURN, HUMAN_WON, BOT_WON }
+
+@Composable
+private fun BattleshipGame(onBack: () -> Unit) {
+    var phase by remember { mutableStateOf(SeaBattlePhase.SETUP) }
+    var playerFleet by remember { mutableStateOf<List<NavalShip>>(emptyList()) }
+    var botFleet by remember { mutableStateOf<List<NavalShip>>(emptyList()) }
+    var playerShots by remember { mutableStateOf<Map<Int, NavalMark>>(emptyMap()) }
+    var botShots by remember { mutableStateOf<Map<Int, NavalMark>>(emptyMap()) }
+    var playerSunk by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var botSunk by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var selectedShipId by remember { mutableIntStateOf(0) }
+    var horizontal by remember { mutableStateOf(true) }
+    var showOwnFleet by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("Расставь корабли на сетке или выбери случайную расстановку") }
+    var totalShots by remember { mutableIntStateOf(0) }
+    val remainingToPlace = NAVAL_SHIP_TYPES.filterNot { type -> playerFleet.any { it.typeId == type.id } }
+    val selectedShip = NAVAL_SHIP_TYPES.firstOrNull { it.id == selectedShipId && remainingToPlace.any { pending -> pending.id == it.id } }
+    val gameFinished = phase == SeaBattlePhase.HUMAN_WON || phase == SeaBattlePhase.BOT_WON
+
+    fun randomizeFleet() {
+        playerFleet = randomNavalFleet()
+        selectedShipId = -1
+        message = "Флот расставлен случайно · корабли не пересекаются"
+    }
+
+    fun placeShip(anchor: Int) {
+        if (phase != SeaBattlePhase.SETUP) return
+        val type = selectedShip ?: return
+        val cells = navalPlacement(anchor, type.length, horizontal)
+        if (cells == null) {
+            message = "Корабль не помещается в этом направлении"
+            return
+        }
+        if (playerFleet.any { ship -> ship.cells.any { it in cells } }) {
+            message = "Корабли не должны пересекаться"
+            return
+        }
+        playerFleet = playerFleet + NavalShip(type.id, cells)
+        val nextType = NAVAL_SHIP_TYPES.firstOrNull { candidate -> playerFleet.none { it.typeId == candidate.id } }
+        selectedShipId = nextType?.id ?: -1
+        message = if (nextType == null) "Флот готов · начинай бой" else "${type.name} размещён · выбери следующий корабль"
+    }
+
+    fun beginBattle() {
+        if (playerFleet.size != NAVAL_SHIP_TYPES.size) return
+        botFleet = randomNavalFleet()
+        playerShots = emptyMap()
+        botShots = emptyMap()
+        playerSunk = emptySet()
+        botSunk = emptySet()
+        totalShots = 0
+        showOwnFleet = false
+        message = "Твой ход · выбери клетку на карте целей"
+        phase = SeaBattlePhase.HUMAN_TURN
+    }
+
+    fun fireAt(cell: Int) {
+        if (phase != SeaBattlePhase.HUMAN_TURN || showOwnFleet || cell in playerShots) return
+        val result = fireNavalShot(botFleet, playerShots, cell)
+        playerShots = result.marks
+        totalShots++
+        if (result.sunkShipId != null) {
+            playerSunk = playerSunk + result.sunkShipId
+            message = "Потоплен корабль: ${NAVAL_SHIP_TYPES[result.sunkShipId].name}"
+            if (playerSunk.size == NAVAL_SHIP_TYPES.size) {
+                phase = SeaBattlePhase.HUMAN_WON
+                message = "Победа! Весь вражеский флот потоплен за $totalShots выстрелов"
+            } else phase = SeaBattlePhase.BOT_TURN
+        } else {
+            message = if (result.marks[cell] == NavalMark.HIT) "Попадание · теперь отвечает бот" else "Мимо · теперь отвечает бот"
+            phase = SeaBattlePhase.BOT_TURN
+        }
+    }
+
+    LaunchedEffect(phase) {
+        if (phase == SeaBattlePhase.BOT_TURN) {
+            delay(520)
+            val cell = chooseNavalShot(botShots, botSunk)
+            if (cell >= 0) {
+                val result = fireNavalShot(playerFleet, botShots, cell)
+                botShots = result.marks
+                totalShots++
+                val nextSunk = result.sunkShipId?.let { botSunk + it } ?: botSunk
+                if (result.sunkShipId != null) {
+                    botSunk = nextSunk
+                    message = "Бот потопил твой корабль: ${NAVAL_SHIP_TYPES[result.sunkShipId].name}"
+                } else message = if (result.marks[cell] == NavalMark.HIT) "Бот попал по твоему кораблю" else "Бот промахнулся"
+                if (nextSunk.size == NAVAL_SHIP_TYPES.size) {
+                    phase = SeaBattlePhase.BOT_WON
+                    message = "Флот потоплен · бот победил за $totalShots выстрелов"
+                } else phase = SeaBattlePhase.HUMAN_TURN
+            } else {
+                message = "Все клетки уже проверены"
+                phase = SeaBattlePhase.HUMAN_TURN
+            }
+        }
+    }
+
+    val statusColor = when (phase) {
+        SeaBattlePhase.HUMAN_WON -> MaterialTheme.colorScheme.secondaryContainer
+        SeaBattlePhase.BOT_WON -> MaterialTheme.colorScheme.errorContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val sunkForBadge = playerSunk.size
+    GameSessionColumn(ArcadeGame.BATTLESHIP, sunkForBadge, onBack, scoreLabel = "ПОТОПЛЕНО") {
+        Surface(color = statusColor, shape = RoundedCornerShape(18.dp)) {
+            Text(message, modifier = Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+        }
+
+        if (phase == SeaBattlePhase.SETUP) {
+            Text("Твой флот · 17 клеток", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+            if (remainingToPlace.isEmpty()) {
+                Text("Все корабли стоят · можно начинать", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            } else {
+                Text("Выбери корабль и коснись клетки, где будет его нос", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    remainingToPlace.forEach { type ->
+                        FilterChip(
+                            selected = selectedShipId == type.id,
+                            onClick = { selectedShipId = type.id },
+                            label = { Text("${type.name} · ${type.length}", style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ArcadeGame.BATTLESHIP.accent.copy(alpha = 0.22f))
+                        )
+                    }
+                }
+                FilledTonalButton(onClick = { horizontal = !horizontal }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (horizontal) "Положение: горизонтально · повернуть" else "Положение: вертикально · повернуть")
+                }
+            }
+            NavalBoard(fleet = playerFleet, marks = emptyMap(), revealFleet = true, enabled = selectedShip != null, onCell = ::placeShip)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = { if (playerFleet.isNotEmpty()) { val undone = playerFleet.last(); playerFleet = playerFleet.dropLast(1); selectedShipId = undone.typeId; message = "${NAVAL_SHIP_TYPES[undone.typeId].name} снят" } }, modifier = Modifier.weight(1f), enabled = playerFleet.isNotEmpty()) { Text("Отменить последний") }
+                FilledTonalButton(onClick = ::randomizeFleet, modifier = Modifier.weight(1f)) { Text("Случайно") }
+            }
+            Text("Корабли могут соприкасаться, но не могут занимать одну клетку.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (playerFleet.size == NAVAL_SHIP_TYPES.size) Button(onClick = ::beginBattle, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = ArcadeGame.BATTLESHIP.accent)) { Text("Начать бой", color = Color.White) }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = !showOwnFleet,
+                    onClick = { showOwnFleet = false },
+                    label = { Text("Цели") },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ArcadeGame.BATTLESHIP.accent.copy(alpha = 0.22f))
+                )
+                FilterChip(
+                    selected = showOwnFleet,
+                    onClick = { showOwnFleet = true },
+                    label = { Text("Мой флот · ${botSunk.size}/${NAVAL_SHIP_TYPES.size}") },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ArcadeGame.BATTLESHIP.accent.copy(alpha = 0.22f))
+                )
+            }
+            Text(if (showOwnFleet) "Твой флот · входящие выстрелы" else "Карта целей · потопленные корабли отмечены", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+            NavalBoard(
+                fleet = if (showOwnFleet) playerFleet else botFleet,
+                marks = if (showOwnFleet) botShots else playerShots,
+                revealFleet = showOwnFleet || gameFinished,
+                enabled = !showOwnFleet && phase == SeaBattlePhase.HUMAN_TURN,
+                onCell = ::fireAt
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                MiniStat("ТВОИ ПОПАДАНИЯ", playerShots.values.count { it != NavalMark.MISS }, MaterialTheme.colorScheme.secondaryContainer)
+                MiniStat("ВЫСТРЕЛЫ", totalShots, MaterialTheme.colorScheme.tertiaryContainer)
+            }
+            Text("Бот считает вероятности размещения оставшихся кораблей по своим промахам и попаданиям; он не видит твои клетки заранее.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (phase == SeaBattlePhase.BOT_TURN) LinearProgressIndicator(Modifier.fillMaxWidth(), color = ArcadeGame.BATTLESHIP.accent)
+            if (gameFinished) Button(onClick = {
+                phase = SeaBattlePhase.SETUP
+                playerFleet = emptyList()
+                botFleet = emptyList()
+                playerShots = emptyMap()
+                botShots = emptyMap()
+                playerSunk = emptySet()
+                botSunk = emptySet()
+                selectedShipId = 0
+                horizontal = true
+                message = "Расставь корабли на сетке или выбери случайную расстановку"
+            }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = ArcadeGame.BATTLESHIP.accent)) { Text("Новая партия", color = Color.White) }
+        }
+    }
+}
+
+@Composable
+private fun NavalBoard(
+    fleet: List<NavalShip>,
+    marks: Map<Int, NavalMark>,
+    revealFleet: Boolean,
+    enabled: Boolean,
+    onCell: (Int) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(19.dp))
+            ('A'..'J').forEach { letter ->
+                Text(letter.toString(), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 9.sp)
+            }
+        }
+        for (row in 0 until NAVAL_SIZE) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text((row + 1).toString(), modifier = Modifier.width(19.dp), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 9.sp)
+                for (col in 0 until NAVAL_SIZE) {
+                    val cell = row * NAVAL_SIZE + col
+                    val mark = marks[cell]
+                    val isShip = revealFleet && fleet.any { cell in it.cells }
+                    val fill = when {
+                        mark == NavalMark.SUNK -> colors.errorContainer
+                        mark == NavalMark.HIT -> colors.errorContainer.copy(alpha = 0.72f)
+                        mark == NavalMark.MISS -> colors.surfaceContainerHigh
+                        isShip -> ArcadeGame.BATTLESHIP.accent.copy(alpha = 0.68f)
+                        else -> colors.surfaceContainerLow
+                    }
+                    val glyph = when {
+                        mark == NavalMark.SUNK -> "×"
+                        mark == NavalMark.HIT -> "×"
+                        mark == NavalMark.MISS -> "·"
+                        isShip -> "■"
+                        else -> ""
+                    }
+                    Surface(
+                        onClick = { onCell(cell) },
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f).aspectRatio(1f),
+                        shape = RoundedCornerShape(5.dp),
+                        color = fill,
+                        border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = 0.35f))
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(glyph, style = MaterialTheme.typography.labelMedium, color = when (mark) {
+                                NavalMark.HIT, NavalMark.SUNK -> colors.onErrorContainer
+                                NavalMark.MISS -> colors.onSurfaceVariant
+                                else -> Color.White
+                            }, fontWeight = FontWeight.Black)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
