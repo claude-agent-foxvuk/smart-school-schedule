@@ -20,6 +20,17 @@ class SmartBoardGamesTest {
     }
 
     @Test
+    fun ticTacToeBotBlundersAtAboutFivePercentWhenAWeakerMoveExists() {
+        val board = listOf(TIC_HUMAN, TIC_EMPTY, TIC_EMPTY, TIC_EMPTY, TIC_EMPTY, TIC_EMPTY, TIC_EMPTY, TIC_EMPTY, TIC_EMPTY)
+        val best = ticTacToeBestMove(board)
+        assertEquals(4, best)
+        val random = Random(90210)
+        val turns = 500
+        val blunders = (0 until turns).count { ticTacToeChooseMove(board, random) != best }
+        assertTrue("Expected a small, non-zero number of deliberate blunders: $blunders", blunders in 10..40)
+    }
+
+    @Test
     fun ticTacToeBotNeverLosesAcrossEveryHumanContinuation() {
         val visited = mutableSetOf<Pair<List<Int>, Int>>()
         fun visit(board: List<Int>, humanTurn: Boolean) {
@@ -45,12 +56,12 @@ class SmartBoardGamesTest {
     }
 
     @Test
-    fun generatedFleetsHaveCorrectLengthsAndNoOverlaps() {
+    fun generatedRussianFleetsHaveCorrectLengthsAndNoTouching() {
         repeat(40) { seed ->
             val fleet = randomNavalFleet(Random(seed))
-            assertEquals(NAVAL_SHIP_TYPES.map { it.length }.sorted(), fleet.map { it.cells.size }.sorted())
+            assertEquals(listOf(4, 3, 3, 2, 2, 2, 1, 1, 1, 1), fleet.map { it.cells.size }.sortedDescending())
             val allCells = fleet.flatMap { it.cells }
-            assertEquals(17, allCells.size)
+            assertEquals(20, allCells.size)
             assertEquals("Fleet cells must not overlap", allCells.size, allCells.toSet().size)
             fleet.forEach { ship ->
                 assertTrue(ship.typeId in NAVAL_SHIP_TYPES.indices)
@@ -59,9 +70,21 @@ class SmartBoardGamesTest {
                 assertTrue("Ship must be straight", rows.size == 1 || cols.size == 1)
                 val ordered = ship.cells.sorted()
                 if (rows.size == 1) assertEquals(ordered.last() - ordered.first() + 1, ordered.size)
-                else assertEquals(NAVAL_SIZE * (ordered.size - 1), ordered.last() - ordered.first())
+                else if (cols.size == 1) assertEquals(NAVAL_SIZE * (ordered.size - 1), ordered.last() - ordered.first())
+                else assertEquals(1, ordered.size)
+            }
+            for (i in fleet.indices) for (j in i + 1 until fleet.size) {
+                assertFalse("Ships may not touch, including diagonally", navalShipsTouch(fleet[i].cells, fleet[j].cells))
             }
         }
+    }
+
+    @Test
+    fun manualPlacementRejectsSideAndDiagonalTouching() {
+        val fleet = listOf(NavalShip(typeId = 0, cells = listOf(11, 12, 13, 14)))
+        assertFalse(canPlaceNavalShip(fleet, listOf(15, 16)))
+        assertFalse(canPlaceNavalShip(fleet, listOf(4, 5)))
+        assertTrue(canPlaceNavalShip(fleet, listOf(31, 32)))
     }
 
     @Test
@@ -76,9 +99,15 @@ class SmartBoardGamesTest {
         assertEquals(4, second.sunkShipId)
         assertEquals(NavalMark.SUNK, second.marks[0])
         assertEquals(NavalMark.SUNK, second.marks[1])
+        assertEquals("Water around a sunk ship is known empty", NavalMark.MISS, second.marks[2])
+        assertEquals(NavalMark.MISS, second.marks[10])
 
-        val miss = fireNavalShot(fleet, emptyMap(), 2)
-        assertEquals(NavalMark.MISS, miss.marks[2])
+        assertTrue(navalShooterKeepsTurn(NavalMark.HIT))
+        assertTrue(navalShooterKeepsTurn(NavalMark.SUNK))
+        assertFalse(navalShooterKeepsTurn(NavalMark.MISS))
+
+        val miss = fireNavalShot(fleet, emptyMap(), 22)
+        assertEquals(NavalMark.MISS, miss.marks[22])
         assertNull(miss.sunkShipId)
     }
 

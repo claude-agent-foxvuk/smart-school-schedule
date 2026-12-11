@@ -1079,7 +1079,7 @@ private fun TicTacToeGame(onBack: () -> Unit) {
     LaunchedEffect(board, botTurn) {
         if (botTurn && winner == null && board.any { it == TIC_EMPTY }) {
             delay(360)
-            val move = ticTacToeBestMove(board)
+            val move = ticTacToeChooseMove(board)
             if (move >= 0) {
                 val next = board.toMutableList().also { it[move] = TIC_BOT }
                 board = next
@@ -1152,7 +1152,7 @@ private fun TicTacToeGame(onBack: () -> Unit) {
             MiniStat("БОТ · O", botWins, MaterialTheme.colorScheme.primaryContainer)
             MiniStat("НИЧЬИ", draws, MaterialTheme.colorScheme.tertiaryContainer)
         }
-        Text("Бот перебирает все возможные продолжения и играет безошибочно: выиграть у него нельзя, но можно добиться ничьей.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Бот просчитывает все продолжения; в 95% ходов играет идеально, но иногда (5%) может ошибиться — используй шанс!", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (roundOver) FilledTonalButton(
             onClick = { board = List(9) { TIC_EMPTY }; botTurn = false; status = "Ты ходишь первым · X" },
             modifier = Modifier.fillMaxWidth()
@@ -1187,13 +1187,14 @@ private fun BattleshipGame(onBack: () -> Unit) {
     var message by remember { mutableStateOf("Расставь корабли на сетке или выбери случайную расстановку") }
     var totalShots by remember { mutableIntStateOf(0) }
     val remainingToPlace = NAVAL_SHIP_TYPES.filterNot { type -> playerFleet.any { it.typeId == type.id } }
+    val remainingLengths = remainingToPlace.map { it.length }.distinct().sortedDescending()
     val selectedShip = NAVAL_SHIP_TYPES.firstOrNull { it.id == selectedShipId && remainingToPlace.any { pending -> pending.id == it.id } }
     val gameFinished = phase == SeaBattlePhase.HUMAN_WON || phase == SeaBattlePhase.BOT_WON
 
     fun randomizeFleet() {
         playerFleet = randomNavalFleet()
         selectedShipId = -1
-        message = "Флот расставлен случайно · корабли не пересекаются"
+        message = "Флот расставлен по правилам · корабли не соприкасаются"
     }
 
     fun placeShip(anchor: Int) {
@@ -1204,8 +1205,8 @@ private fun BattleshipGame(onBack: () -> Unit) {
             message = "Корабль не помещается в этом направлении"
             return
         }
-        if (playerFleet.any { ship -> ship.cells.any { it in cells } }) {
-            message = "Корабли не должны пересекаться"
+        if (!canPlaceNavalShip(playerFleet, cells)) {
+            message = "Нужен зазор в одну клетку — даже по диагонали"
             return
         }
         playerFleet = playerFleet + NavalShip(type.id, cells)
@@ -1232,39 +1233,61 @@ private fun BattleshipGame(onBack: () -> Unit) {
         val result = fireNavalShot(botFleet, playerShots, cell)
         playerShots = result.marks
         totalShots++
-        if (result.sunkShipId != null) {
-            playerSunk = playerSunk + result.sunkShipId
-            message = "Потоплен корабль: ${NAVAL_SHIP_TYPES[result.sunkShipId].name}"
-            if (playerSunk.size == NAVAL_SHIP_TYPES.size) {
+        val hit = navalShooterKeepsTurn(result.marks.getValue(cell))
+        if (result.sunkShipId != null) playerSunk = playerSunk + result.sunkShipId
+        when {
+            playerSunk.size == NAVAL_SHIP_TYPES.size -> {
                 phase = SeaBattlePhase.HUMAN_WON
                 message = "Победа! Весь вражеский флот потоплен за $totalShots выстрелов"
-            } else phase = SeaBattlePhase.BOT_TURN
-        } else {
-            message = if (result.marks[cell] == NavalMark.HIT) "Попадание · теперь отвечает бот" else "Мимо · теперь отвечает бот"
-            phase = SeaBattlePhase.BOT_TURN
+            }
+            hit -> {
+                phase = SeaBattlePhase.HUMAN_TURN
+                message = if (result.sunkShipId != null) "Потопил ${NAVAL_SHIP_TYPES[result.sunkShipId].name} · стреляй ещё" else "Попадание · твой ход продолжается"
+            }
+            else -> {
+                message = "Мимо · теперь ход бота"
+                phase = SeaBattlePhase.BOT_TURN
+            }
         }
     }
 
     LaunchedEffect(phase) {
         if (phase == SeaBattlePhase.BOT_TURN) {
-            delay(520)
-            val cell = chooseNavalShot(botShots, botSunk)
-            if (cell >= 0) {
-                val result = fireNavalShot(playerFleet, botShots, cell)
-                botShots = result.marks
+            var botKeepsTurn = true
+            var observedShots = botShots
+            var sunkShips = botSunk
+            while (botKeepsTurn) {
+                delay(520)
+                val cell = chooseNavalShot(observedShots, sunkShips)
+                if (cell < 0) {
+                    message = "Все клетки проверены · твой ход"
+                    phase = SeaBattlePhase.HUMAN_TURN
+                    botKeepsTurn = false
+                    continue
+                }
+                val result = fireNavalShot(playerFleet, observedShots, cell)
+                observedShots = result.marks
+                botShots = observedShots
                 totalShots++
-                val nextSunk = result.sunkShipId?.let { botSunk + it } ?: botSunk
+                val hit = navalShooterKeepsTurn(result.marks.getValue(cell))
+                val nextSunk = result.sunkShipId?.let { sunkShips + it } ?: sunkShips
                 if (result.sunkShipId != null) {
-                    botSunk = nextSunk
-                    message = "Бот потопил твой корабль: ${NAVAL_SHIP_TYPES[result.sunkShipId].name}"
-                } else message = if (result.marks[cell] == NavalMark.HIT) "Бот попал по твоему кораблю" else "Бот промахнулся"
+                    sunkShips = nextSunk
+                    botSunk = sunkShips
+                }
+
                 if (nextSunk.size == NAVAL_SHIP_TYPES.size) {
                     phase = SeaBattlePhase.BOT_WON
                     message = "Флот потоплен · бот победил за $totalShots выстрелов"
-                } else phase = SeaBattlePhase.HUMAN_TURN
-            } else {
-                message = "Все клетки уже проверены"
-                phase = SeaBattlePhase.HUMAN_TURN
+                    botKeepsTurn = false
+                } else if (hit) {
+                    phase = SeaBattlePhase.BOT_TURN
+                    message = if (result.sunkShipId != null) "Бот потопил ${NAVAL_SHIP_TYPES[result.sunkShipId].name} и стреляет снова" else "Бот попал и стреляет ещё раз"
+                } else {
+                    phase = SeaBattlePhase.HUMAN_TURN
+                    message = "Бот промахнулся · твой ход"
+                    botKeepsTurn = false
+                }
             }
         }
     }
@@ -1281,17 +1304,18 @@ private fun BattleshipGame(onBack: () -> Unit) {
         }
 
         if (phase == SeaBattlePhase.SETUP) {
-            Text("Твой флот · 17 клеток", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+            Text("Твой флот · 10 кораблей · 20 клеток", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
             if (remainingToPlace.isEmpty()) {
                 Text("Все корабли стоят · можно начинать", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             } else {
                 Text("Выбери корабль и коснись клетки, где будет его нос", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    remainingToPlace.forEach { type ->
+                    remainingLengths.forEach { length ->
+                        val nextShip = remainingToPlace.first { it.length == length }
                         FilterChip(
-                            selected = selectedShipId == type.id,
-                            onClick = { selectedShipId = type.id },
-                            label = { Text("${type.name} · ${type.length}", style = MaterialTheme.typography.labelSmall) },
+                            selected = selectedShip?.length == length,
+                            onClick = { selectedShipId = nextShip.id },
+                            label = { Text("${length}-палубный ×${remainingToPlace.count { it.length == length }}", style = MaterialTheme.typography.labelSmall) },
                             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ArcadeGame.BATTLESHIP.accent.copy(alpha = 0.22f))
                         )
                     }
@@ -1305,7 +1329,7 @@ private fun BattleshipGame(onBack: () -> Unit) {
                 FilledTonalButton(onClick = { if (playerFleet.isNotEmpty()) { val undone = playerFleet.last(); playerFleet = playerFleet.dropLast(1); selectedShipId = undone.typeId; message = "${NAVAL_SHIP_TYPES[undone.typeId].name} снят" } }, modifier = Modifier.weight(1f), enabled = playerFleet.isNotEmpty()) { Text("Отменить последний") }
                 FilledTonalButton(onClick = ::randomizeFleet, modifier = Modifier.weight(1f)) { Text("Случайно") }
             }
-            Text("Корабли могут соприкасаться, но не могут занимать одну клетку.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Корабли нельзя ставить вплотную — зазор обязателен и по диагонали. Попадание даёт ещё один выстрел.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (playerFleet.size == NAVAL_SHIP_TYPES.size) Button(onClick = ::beginBattle, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = ArcadeGame.BATTLESHIP.accent)) { Text("Начать бой", color = Color.White) }
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
