@@ -367,6 +367,7 @@ internal fun ScheduleRoot(
     var updateRetrySignal by remember { mutableIntStateOf(0) }
     var screen by remember { mutableStateOf(Screen.HOME) }
     var neuralDevMode by remember { mutableStateOf(false) }
+    var neuralChatState by remember { mutableStateOf(NeuralPreviewState(listOf(NeuralPreviewChat(1L, "Новый чат")))) }
     var selectedDay by remember { mutableIntStateOf(currentDayIndex().coerceIn(0, 5)) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -568,7 +569,13 @@ internal fun ScheduleRoot(
                         }
                     }
                     Screen.NEURAL -> Column(Modifier.fillMaxSize()) {
-                        NeuralNetworkScreen(Modifier.weight(1f), neuralDevMode) { neuralDevMode = true }
+                        NeuralNetworkScreen(
+                            modifier = Modifier.weight(1f),
+                            developerMode = neuralDevMode,
+                            chatState = neuralChatState,
+                            onChatStateChange = { neuralChatState = it },
+                            onDeveloperModeEnabled = { neuralDevMode = true }
+                        )
                         AppNavigationBar(Screen.NEURAL, developerMode = neuralDevMode) { destination ->
                             if (destination == Screen.SETTINGS) selectedDay = currentDayIndex().coerceIn(0, 5)
                             screen = destination
@@ -1219,11 +1226,13 @@ private fun SemanticTag(label: String, container: Color, onContainer: Color) {
 private fun NeuralNetworkScreen(
     modifier: Modifier = Modifier,
     developerMode: Boolean = false,
+    chatState: NeuralPreviewState,
+    onChatStateChange: (NeuralPreviewState) -> Unit,
     onDeveloperModeEnabled: () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     if (developerMode) {
-        NeuralChatPreview(modifier)
+        NeuralChatPreview(modifier, chatState, onChatStateChange)
         return
     }
 
@@ -1351,99 +1360,308 @@ private fun NeuralNetworkScreen(
     }
 }
 
+private data class NeuralPreviewMessage(val id: Long, val fromUser: Boolean, val text: String)
+private data class NeuralPreviewChat(val id: Long, val title: String, val messages: List<NeuralPreviewMessage> = emptyList())
+private data class NeuralPreviewState(val chats: List<NeuralPreviewChat>, val activeChatId: Long = 1L, val nextChatId: Long = 2L)
+private data class NeuralChatAction(val chatId: Long, val delete: Boolean)
+
+private fun markovStubReply(seed: String): String {
+    val corpus = """
+        Сегодня хороший день для маленьких идей. Иногда перемена помогает увидеть расписание по-новому.
+        Я пока только заглушка, но даже случайные слова могут сложиться в неожиданную мысль.
+        Если спросить у облака дорогу, оно ответит дождём и чашкой горячего чая.
+        Новая привычка начинается с одного шага, а большой план иногда любит короткий перерыв.
+        В коридоре тихо, часы идут вперёд, и где-то рядом уже прячется смешная история.
+        Хороший вопрос открывает дверь, за которой сидит кот и рассуждает о математике.
+        Иногда ответ не обязан быть умным, достаточно чтобы он подарил повод улыбнуться.
+    """.trimIndent().split(Regex("\\s+"))
+    val transitions = corpus.windowed(2).groupBy({ it[0] }, { it[1] })
+    val random = kotlin.random.Random(seed.hashCode())
+    var word = corpus[random.nextInt(corpus.size)]
+    val result = mutableListOf<String>()
+    repeat(22) {
+        result += word
+        word = transitions[word]?.random(random) ?: corpus[random.nextInt(corpus.size)]
+    }
+    val generated = result.joinToString(" ").replace(Regex("\\s+([,.!?])"), "$1")
+    return "Марковская цепь выдала: $generated"
+}
+
 @Composable
-private fun NeuralChatPreview(modifier: Modifier = Modifier) {
+private fun NeuralChatPreview(
+    modifier: Modifier = Modifier,
+    initialState: NeuralPreviewState,
+    onStateChange: (NeuralPreviewState) -> Unit
+) {
     val colors = MaterialTheme.colorScheme
+    var state by remember { mutableStateOf(initialState) }
+    var showChatList by remember { mutableStateOf(false) }
     var modelsExpanded by remember { mutableStateOf(false) }
     var showNoModelsDialog by remember { mutableStateOf(false) }
+    var openChatMenuId by remember { mutableStateOf<Long?>(null) }
+    var chatAction by remember { mutableStateOf<NeuralChatAction?>(null) }
+    var renameText by remember { mutableStateOf("") }
+
+    val chats = state.chats
+    val activeChat = chats.firstOrNull { it.id == state.activeChatId } ?: chats.first()
+
+    fun commitState(updated: NeuralPreviewState) {
+        state = updated
+        onStateChange(updated)
+    }
+
+    fun createChat() {
+        val chat = NeuralPreviewChat(state.nextChatId, "Новый чат")
+        commitState(state.copy(chats = chats + chat, activeChatId = chat.id, nextChatId = state.nextChatId + 1L))
+        showChatList = false
+    }
+
+    fun addMarkovExchange(prompt: String) {
+        val current = state
+        val chat = current.chats.firstOrNull { it.id == current.activeChatId } ?: return
+        val seed = "$prompt:${chat.messages.size}:${chat.id}"
+        val messages = chat.messages + listOf(
+            NeuralPreviewMessage(System.nanoTime(), true, prompt),
+            NeuralPreviewMessage(System.nanoTime() + 1L, false, markovStubReply(seed))
+        )
+        val title = if (chat.messages.isEmpty() && chat.title == "Новый чат") prompt.take(28) else chat.title
+        commitState(current.copy(chats = current.chats.map { if (it.id == chat.id) it.copy(title = title, messages = messages) else it }))
+    }
+
     Column(modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            Surface(
+                onClick = { showChatList = !showChatList },
+                shape = RoundedCornerShape(14.dp),
+                color = colors.surfaceContainerHigh
+            ) {
+                Text(if (showChatList) "←" else "☰", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+            }
             Surface(shape = RoundedCornerShape(15.dp), color = colors.primaryContainer) {
-                AppGlyphIcon(AppGlyph.AI_STARS, Modifier.padding(9.dp).size(25.dp), tint = colors.primary, cutout = colors.primaryContainer)
+                AppGlyphIcon(AppGlyph.AI_STARS, Modifier.padding(8.dp).size(24.dp), tint = colors.primary, cutout = colors.primaryContainer)
             }
             Column(Modifier.weight(1f)) {
-                Text("Нейросеть", style = MaterialTheme.typography.titleLarge, color = colors.onSurface, fontWeight = FontWeight.Bold)
-                Text("Локальный чат", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text(if (showChatList) "Чаты" else "Нейросеть", style = MaterialTheme.typography.titleLarge, color = colors.onSurface, fontWeight = FontWeight.Bold)
+                Text(if (showChatList) "${chats.size} в этом сеансе" else activeChat.title, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Surface(shape = CircleShape, color = colors.secondaryContainer) {
-                Text("БЕТА", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = colors.onSecondaryContainer, fontWeight = FontWeight.Bold)
+            Surface(
+                shape = CircleShape,
+                color = colors.secondaryContainer
+            ) {
+                Text("ALPHA", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = colors.onSecondaryContainer, fontWeight = FontWeight.Bold)
+            }
+            Surface(
+                onClick = ::createChat,
+                shape = CircleShape,
+                color = colors.primaryContainer
+            ) {
+                Text("＋", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), style = MaterialTheme.typography.titleMedium, color = colors.onPrimaryContainer, fontWeight = FontWeight.Bold)
             }
         }
         HorizontalDivider(modifier = Modifier.padding(top = 7.dp), color = colors.outlineVariant.copy(alpha = 0.5f))
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Surface(shape = CircleShape, color = colors.primaryContainer.copy(alpha = 0.72f)) {
-                    AppGlyphIcon(AppGlyph.AI_STARS, Modifier.padding(17.dp).size(38.dp), tint = colors.primary, cutout = colors.primaryContainer)
+
+        if (showChatList) {
+            if (chats.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("История чатов пока пуста", color = colors.onSurfaceVariant)
                 }
-                Text("Чем займёмся?", style = MaterialTheme.typography.headlineSmall, color = colors.onSurface, fontWeight = FontWeight.Bold)
-                Text(
-                    "Чат готов к запуску локальной модели. Выбери модель и начни разговор.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-                Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceContainerLow, border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))) {
-                    Text("Сообщения останутся на устройстве", Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                }
-            }
-        }
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(25.dp),
-            color = colors.surfaceContainerHigh,
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
-            shadowElevation = 2.dp
-        ) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    onClick = { modelsExpanded = true },
-                    shape = RoundedCornerShape(16.dp),
-                    color = colors.surfaceContainerLow,
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
+            } else {
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Модель", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                        Text("Выбрать модель", style = MaterialTheme.typography.labelLarge, color = colors.onSurface, fontWeight = FontWeight.SemiBold)
-                        Text("⌄", style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant)
-                    }
-                }
-                DropdownMenu(expanded = modelsExpanded, onDismissRequest = { modelsExpanded = false }) {
-                    Text("Доступные модели", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, fontWeight = FontWeight.Bold)
-                    HorizontalDivider()
-                    Text("Моделей пока нет", modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
-                    Text("Установленные локальные модели появятся здесь.", modifier = Modifier.widthIn(max = 250.dp).padding(start = 16.dp, end = 16.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                }
-                Surface(
-                    onClick = { showNoModelsDialog = true },
-                    shape = RoundedCornerShape(17.dp),
-                    color = colors.surface,
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f))
-                ) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Спроси что-нибудь...", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                        Surface(shape = CircleShape, color = colors.primary.copy(alpha = 0.35f)) {
-                            Text("↑", Modifier.padding(horizontal = 11.dp, vertical = 5.dp), style = MaterialTheme.typography.titleMedium, color = colors.onPrimary, fontWeight = FontWeight.Bold)
+                    items(chats, key = { it.id }) { chat ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                onClick = { commitState(state.copy(activeChatId = chat.id)); showChatList = false },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (chat.id == state.activeChatId) colors.secondaryContainer else colors.surfaceContainerLow,
+                                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.4f))
+                            ) {
+                                Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(chat.title, style = MaterialTheme.typography.titleSmall, color = if (chat.id == state.activeChatId) colors.onSecondaryContainer else colors.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(chat.messages.lastOrNull()?.text ?: "Пока без сообщений", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Box {
+                                TextButton(onClick = { openChatMenuId = chat.id }) {
+                                    Text("⋮", style = MaterialTheme.typography.titleLarge, color = colors.onSurfaceVariant)
+                                }
+                                DropdownMenu(expanded = openChatMenuId == chat.id, onDismissRequest = { openChatMenuId = null }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Переименовать") },
+                                        onClick = { renameText = chat.title; chatAction = NeuralChatAction(chat.id, false); openChatMenuId = null }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Удалить чат", color = colors.error) },
+                                        onClick = { chatAction = NeuralChatAction(chat.id, true); openChatMenuId = null }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-                Text("Работа полностью офлайн", Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            }
+        } else {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (activeChat.messages.isEmpty()) {
+                    Column(
+                        Modifier.fillMaxWidth().align(Alignment.Center).padding(horizontal = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(shape = CircleShape, color = colors.primaryContainer.copy(alpha = 0.72f)) {
+                            AppGlyphIcon(AppGlyph.AI_STARS, Modifier.padding(15.dp).size(34.dp), tint = colors.primary, cutout = colors.primaryContainer)
+                        }
+                        Text("Чем займёмся?", style = MaterialTheme.typography.headlineSmall, color = colors.onSurface, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Это демо-заглушка на цепи Маркова, не настоящая языковая модель. Выбери пример, чтобы посмотреть, как устроен чат.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOf("Привет!", "Скажи шутку", "Случайная мысль").forEach { prompt ->
+                                Surface(onClick = { addMarkovExchange(prompt) }, shape = CircleShape, color = colors.secondaryContainer) {
+                                    Text(prompt, Modifier.padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSecondaryContainer)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(activeChat.messages, key = { it.id }) { message ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start
+                            ) {
+                                Surface(
+                                    modifier = Modifier.widthIn(max = 310.dp),
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (message.fromUser) colors.primaryContainer else colors.surfaceContainerHigh
+                                ) {
+                                    Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        if (!message.fromUser) Text("МАРКОВ · ЗАГЛУШКА", style = MaterialTheme.typography.labelSmall, color = colors.tertiary, fontWeight = FontWeight.Bold)
+                                        Text(message.text, style = MaterialTheme.typography.bodyMedium, color = if (message.fromUser) colors.onPrimaryContainer else colors.onSurface)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            TextButton(onClick = { addMarkovExchange("Продолжи случайную мысль") }, modifier = Modifier.align(Alignment.End)) {
+                Text("🎲 Ещё демо-ответ", color = colors.primary)
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(25.dp),
+                color = colors.surfaceContainerHigh,
+                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
+                shadowElevation = 2.dp
+            ) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            onClick = { modelsExpanded = true },
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.surfaceContainerLow,
+                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
+                        ) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text("Ничего", style = MaterialTheme.typography.labelLarge, color = colors.onSurface, fontWeight = FontWeight.SemiBold)
+                                Text("⌄", style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant)
+                            }
+                        }
+                        Text("0 параметров", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    }
+                    DropdownMenu(expanded = modelsExpanded, onDismissRequest = { modelsExpanded = false }) {
+                        Text("Модели", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text("Ничего", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
+                                    Text("0 параметров · демо-заглушка", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                }
+                            },
+                            onClick = { modelsExpanded = false }
+                        )
+                    }
+                    Surface(
+                        onClick = { showNoModelsDialog = true },
+                        shape = RoundedCornerShape(17.dp),
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f))
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Спроси что-нибудь...", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                            Surface(shape = CircleShape, color = colors.primary.copy(alpha = 0.35f)) {
+                                Text("↑", Modifier.padding(horizontal = 11.dp, vertical = 5.dp), style = MaterialTheme.typography.titleMedium, color = colors.onPrimary, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Text("Демо работает офлайн · цепь Маркова", Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
             }
         }
     }
+
     if (showNoModelsDialog) {
         AlertDialog(
             onDismissRequest = { showNoModelsDialog = false },
             title = { Text("Нет доступных моделей") },
             text = { Text("На устройстве пока нет установленной языковой модели. Когда локальные модели станут доступны, их можно будет выбрать в списке.", color = colors.onSurfaceVariant) },
             confirmButton = { TextButton(onClick = { showNoModelsDialog = false }) { Text("Понятно") } }
+        )
+    }
+
+    chatAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { chatAction = null },
+            title = { Text(if (action.delete) "Удалить чат?" else "Переименовать чат") },
+            text = {
+                if (action.delete) {
+                    Text("Чат и его сообщения будут удалены из этого сеанса.", color = colors.onSurfaceVariant)
+                } else {
+                    OutlinedTextField(value = renameText, onValueChange = { renameText = it.take(48) }, singleLine = true, label = { Text("Название чата") })
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (action.delete) {
+                        val remaining = state.chats.filterNot { it.id == action.chatId }
+                        if (remaining.isEmpty()) {
+                            val fresh = NeuralPreviewChat(state.nextChatId, "Новый чат")
+                            commitState(state.copy(chats = listOf(fresh), activeChatId = fresh.id, nextChatId = state.nextChatId + 1L))
+                        } else {
+                            val activeId = if (state.activeChatId == action.chatId) remaining.first().id else state.activeChatId
+                            commitState(state.copy(chats = remaining, activeChatId = activeId))
+                        }
+                    } else {
+                        val title = renameText.trim().ifBlank { "Новый чат" }
+                        commitState(state.copy(chats = state.chats.map { if (it.id == action.chatId) it.copy(title = title) else it }))
+                    }
+                    chatAction = null
+                }) { Text(if (action.delete) "Удалить" else "Сохранить", color = if (action.delete) colors.error else colors.primary) }
+            },
+            dismissButton = { TextButton(onClick = { chatAction = null }) { Text("Отмена") } }
         )
     }
 }
