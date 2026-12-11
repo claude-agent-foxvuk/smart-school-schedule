@@ -1397,6 +1397,7 @@ private fun NeuralChatPreview(
     var state by remember { mutableStateOf(initialState) }
     var showChatList by remember { mutableStateOf(false) }
     var modelsExpanded by remember { mutableStateOf(false) }
+    var selectedModel by remember { mutableStateOf("Марковская цепь") }
     var showNoModelsDialog by remember { mutableStateOf(false) }
     var openChatMenuId by remember { mutableStateOf<Long?>(null) }
     var chatAction by remember { mutableStateOf<NeuralChatAction?>(null) }
@@ -1417,6 +1418,10 @@ private fun NeuralChatPreview(
     }
 
     fun addMarkovExchange(prompt: String) {
+        if (selectedModel != "Марковская цепь") {
+            showNoModelsDialog = true
+            return
+        }
         val current = state
         val chat = current.chats.firstOrNull { it.id == current.activeChatId } ?: return
         val seed = "$prompt:${chat.messages.size}:${chat.id}"
@@ -1585,11 +1590,11 @@ private fun NeuralChatPreview(
                             border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
                         ) {
                             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Text("Ничего", style = MaterialTheme.typography.labelLarge, color = colors.onSurface, fontWeight = FontWeight.SemiBold)
+                                Text(selectedModel, style = MaterialTheme.typography.labelLarge, color = colors.onSurface, fontWeight = FontWeight.SemiBold)
                                 Text("⌄", style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant)
                             }
                         }
-                        Text("0 параметров", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(if (selectedModel == "Ничего") "0 параметров" else "демо", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     }
                     DropdownMenu(expanded = modelsExpanded, onDismissRequest = { modelsExpanded = false }) {
                         Text("Модели", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, fontWeight = FontWeight.Bold)
@@ -1597,11 +1602,20 @@ private fun NeuralChatPreview(
                         DropdownMenuItem(
                             text = {
                                 Column {
-                                    Text("Ничего", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
-                                    Text("0 параметров · демо-заглушка", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    Text("Марковская цепь", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
+                                    Text("Демо-заглушка · не языковая модель", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                                 }
                             },
-                            onClick = { modelsExpanded = false }
+                            onClick = { selectedModel = "Марковская цепь"; modelsExpanded = false }
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text("Ничего", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
+                                    Text("0 параметров", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                }
+                            },
+                            onClick = { selectedModel = "Ничего"; modelsExpanded = false }
                         )
                     }
                     Surface(
