@@ -3,13 +3,6 @@ package ru.smartschedule.app
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -65,6 +58,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
@@ -131,11 +125,7 @@ private fun GameCatalog(onPlay: (ArcadeGame) -> Unit) {
         }
         Text("Небольшая перемена - время сыграть партию", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         ArcadeGame.entries.forEachIndexed { index, game ->
-            val corner by animateDpAsState(
-                targetValue = if (index % 2 == 0) 27.dp else 20.dp,
-                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-                label = "game-card-shape-${game.name}"
-            )
+            val corner = if (index % 2 == 0) 27.dp else 20.dp
             Surface(
                 onClick = { onPlay(game) },
                 modifier = Modifier.fillMaxWidth(),
@@ -222,32 +212,25 @@ private fun GameArtwork(game: ArcadeGame, modifier: Modifier = Modifier) {
 
 @Composable
 private fun DoodleJumpArtwork(modifier: Modifier) {
-    val motion = rememberInfiniteTransition(label = "doodle-card-motion")
-    val phase by motion.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.28318f,
-        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
-        label = "doodle-card-bob"
-    )
     Canvas(modifier.clip(RoundedCornerShape(22.dp)).background(ArcadeGame.DOODLE_JUMP.accent.copy(alpha = 0.13f))) {
         val unit = size.minDimension / 7f
-        for (index in 0 until 5) {
-            val sx = ((index * 31 + 13) % 67) / 10f * unit
-            val sy = ((index * 19 + 7) % 61) / 10f * unit
-            val blink = 0.35f + 0.65f * (0.5f + 0.5f * sin(phase + index))
-            drawCircle(Color.White.copy(alpha = blink * 0.8f), unit * 0.07f, Offset(sx, sy))
+        for (index in 0 until 7) {
+            val x = ((index * 31 + 13) % 67) / 10f * unit
+            val y = ((index * 19 + 7) % 61) / 10f * unit
+            val tint = if (index % 2 == 0) Color(0xFF55C794) else Color(0xFFFFC56B)
+            drawCircle(tint.copy(alpha = 0.28f), unit * 0.13f, Offset(x, y))
         }
         listOf(1.25f to 5.45f, 4.65f to 4.55f).forEachIndexed { index, (x, y) ->
             val platformColor = if (index == 0) Color(0xFF55C794) else ArcadeGame.DOODLE_JUMP.accent
-            drawRoundRect(platformColor.copy(alpha = 0.24f), Offset(x * unit, y * unit + unit * 0.16f), Size(unit * 1.9f, unit * 0.34f), CornerRadius(unit * 0.18f))
+            drawRoundRect(platformColor.copy(alpha = 0.22f), Offset(x * unit, y * unit + unit * 0.16f), Size(unit * 1.9f, unit * 0.34f), CornerRadius(unit * 0.18f))
             drawRoundRect(platformColor, Offset(x * unit, y * unit), Size(unit * 1.9f, unit * 0.31f), CornerRadius(unit * 0.16f))
         }
         drawDoodleHero(
-            center = Offset(size.width * 0.51f, size.height * (0.56f + 0.045f * sin(phase))),
+            center = Offset(size.width * 0.51f, size.height * 0.56f),
             heroWidth = unit * 3.0f,
             heroHeight = unit * 3.15f,
-            animationTime = phase,
-            lean = 0.34f * sin(phase * 0.5f),
+            animationTime = 0f,
+            lean = 0.08f,
             jetpackActive = false,
             springActive = false
         )
@@ -906,57 +889,88 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDoodleHero(
     val stride = sin(animationTime * 11f) * heroWidth * 0.075f
     val x = center.x + lean * heroWidth * 0.22f
     val y = center.y + bob
-    val suit = Color(0xFF43B88D)
-    val dark = Color(0xFF25475A)
-    val cream = Color(0xFFFFEAC5)
-    val boot = Color(0xFFED825A)
+    val green = Color(0xFF70C95F)
+    val deepGreen = Color(0xFF347A55)
+    val outline = Color(0xFF285847)
+    val cream = Color(0xFFFFF0D2)
+    val shoe = Color(0xFFE98158)
 
-    // Backpack and little thrust flames sit behind the character.
+    // A hand-drawn little creature with a lopsided tuft, cheek spots and oversized eyes.
     if (jetpackActive) {
-        drawRoundRect(Color(0xFFFFA452), Offset(x + heroWidth * 0.25f, y - heroHeight * 0.05f), Size(heroWidth * 0.23f, heroHeight * 0.36f), CornerRadius(heroWidth * 0.07f))
-        drawRoundRect(Color(0xFFFF7043), Offset(x + heroWidth * 0.31f, y + heroHeight * 0.25f), Size(heroWidth * 0.11f, heroHeight * 0.24f), CornerRadius(heroWidth * 0.05f))
-        drawCircle(Color(0xFFFFD66B), heroWidth * (0.045f + 0.012f * abs(sin(animationTime * 18f))), Offset(x + heroWidth * 0.365f, y + heroHeight * 0.53f))
-    } else {
-        drawRoundRect(Color(0xFF5B8DA0), Offset(x + heroWidth * 0.28f, y + heroHeight * 0.02f), Size(heroWidth * 0.16f, heroHeight * 0.28f), CornerRadius(heroWidth * 0.05f))
+        for (index in 0 until 5) {
+            val drift = sin(animationTime * 15f + index * 1.8f)
+            val particleY = y + heroHeight * (0.45f + index * 0.045f)
+            val particleX = x + heroWidth * (0.2f + drift * 0.14f)
+            val radius = heroWidth * (0.07f - index * 0.008f)
+            drawCircle(Color(0xFFFF7043).copy(alpha = 0.8f - index * 0.12f), radius, Offset(particleX, particleY))
+            drawCircle(Color(0xFFFFD166).copy(alpha = 0.82f - index * 0.13f), radius * 0.48f, Offset(particleX, particleY))
+        }
     }
 
-    // Bouncy legs and chunky boots make the sprite read as a little jumper, not a ball.
-    val legY = y + heroHeight * 0.30f
-    drawLine(suit, Offset(x - heroWidth * 0.16f, legY), Offset(x - heroWidth * 0.19f - stride, y + heroHeight * 0.46f), strokeWidth = heroHeight * 0.095f)
-    drawLine(suit, Offset(x + heroWidth * 0.16f, legY), Offset(x + heroWidth * 0.19f + stride, y + heroHeight * 0.46f), strokeWidth = heroHeight * 0.095f)
-    drawRoundRect(boot, Offset(x - heroWidth * 0.33f - stride, y + heroHeight * 0.41f), Size(heroWidth * 0.24f, heroHeight * 0.12f), CornerRadius(heroHeight * 0.055f))
-    drawRoundRect(boot, Offset(x + heroWidth * 0.10f + stride, y + heroHeight * 0.41f), Size(heroWidth * 0.24f, heroHeight * 0.12f), CornerRadius(heroHeight * 0.055f))
+    val legY = y + heroHeight * 0.23f
+    drawLine(green, Offset(x - heroWidth * 0.15f, legY), Offset(x - heroWidth * 0.18f - stride, y + heroHeight * 0.43f), strokeWidth = heroHeight * 0.105f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    drawLine(green, Offset(x + heroWidth * 0.15f, legY), Offset(x + heroWidth * 0.18f + stride, y + heroHeight * 0.43f), strokeWidth = heroHeight * 0.105f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    drawRoundRect(shoe, Offset(x - heroWidth * 0.31f - stride, y + heroHeight * 0.38f), Size(heroWidth * 0.25f, heroHeight * 0.14f), CornerRadius(heroHeight * 0.065f))
+    drawRoundRect(shoe, Offset(x + heroWidth * 0.09f + stride, y + heroHeight * 0.38f), Size(heroWidth * 0.25f, heroHeight * 0.14f), CornerRadius(heroHeight * 0.065f))
+    drawCircle(Color(0xFFFFC77A), heroWidth * 0.035f, Offset(x - heroWidth * 0.18f - stride, y + heroHeight * 0.445f))
+    drawCircle(Color(0xFFFFC77A), heroWidth * 0.035f, Offset(x + heroWidth * 0.22f + stride, y + heroHeight * 0.445f))
 
-    // Arms are spread as if the tiny explorer is balancing in mid-air.
-    drawLine(suit, Offset(x - heroWidth * 0.27f, y + heroHeight * 0.02f), Offset(x - heroWidth * 0.43f, y - heroHeight * 0.10f - stride * 0.35f), strokeWidth = heroHeight * 0.085f)
-    drawLine(suit, Offset(x + heroWidth * 0.27f, y + heroHeight * 0.02f), Offset(x + heroWidth * 0.43f, y - heroHeight * 0.10f + stride * 0.35f), strokeWidth = heroHeight * 0.085f)
-    drawCircle(cream, heroWidth * 0.055f, Offset(x - heroWidth * 0.44f, y - heroHeight * 0.11f - stride * 0.35f))
-    drawCircle(cream, heroWidth * 0.055f, Offset(x + heroWidth * 0.44f, y - heroHeight * 0.11f + stride * 0.35f))
+    val armWiggle = stride * 0.4f
+    drawLine(green, Offset(x - heroWidth * 0.25f, y + heroHeight * 0.04f), Offset(x - heroWidth * 0.43f, y - heroHeight * 0.08f - armWiggle), strokeWidth = heroHeight * 0.085f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    drawLine(green, Offset(x + heroWidth * 0.25f, y + heroHeight * 0.04f), Offset(x + heroWidth * 0.43f, y - heroHeight * 0.08f + armWiggle), strokeWidth = heroHeight * 0.085f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    drawCircle(cream, heroWidth * 0.055f, Offset(x - heroWidth * 0.43f, y - heroHeight * 0.08f - armWiggle))
+    drawCircle(cream, heroWidth * 0.055f, Offset(x + heroWidth * 0.43f, y - heroHeight * 0.08f + armWiggle))
 
-    // Suit torso, collar and a bright explorer badge.
-    drawRoundRect(Color.Black.copy(alpha = 0.08f), Offset(x - heroWidth * 0.31f, y - heroHeight * 0.04f + 3f), Size(heroWidth * 0.62f, heroHeight * 0.43f), CornerRadius(heroWidth * 0.14f))
-    drawRoundRect(suit, Offset(x - heroWidth * 0.32f, y - heroHeight * 0.07f), Size(heroWidth * 0.64f, heroHeight * 0.42f), CornerRadius(heroWidth * 0.14f))
-    drawRoundRect(Color(0xFFFFC56B), Offset(x - heroWidth * 0.13f, y - heroHeight * 0.07f), Size(heroWidth * 0.26f, heroHeight * 0.09f), CornerRadius(heroHeight * 0.045f))
-    drawCircle(Color(0xFFFFD66B), heroWidth * 0.055f, Offset(x + heroWidth * 0.17f, y + heroHeight * 0.17f))
-    drawCircle(Color.White.copy(alpha = 0.72f), heroWidth * 0.022f, Offset(x + heroWidth * 0.17f, y + heroHeight * 0.17f))
+    val body = Path().apply {
+        moveTo(x - heroWidth * 0.29f, y + heroHeight * 0.27f)
+        cubicTo(x - heroWidth * 0.43f, y + heroHeight * 0.10f, x - heroWidth * 0.38f, y - heroHeight * 0.20f, x - heroWidth * 0.20f, y - heroHeight * 0.30f)
+        cubicTo(x - heroWidth * 0.15f, y - heroHeight * 0.48f, x - heroWidth * 0.04f, y - heroHeight * 0.35f, x + heroWidth * 0.02f, y - heroHeight * 0.34f)
+        cubicTo(x + heroWidth * 0.12f, y - heroHeight * 0.47f, x + heroWidth * 0.18f, y - heroHeight * 0.30f, x + heroWidth * 0.27f, y - heroHeight * 0.25f)
+        cubicTo(x + heroWidth * 0.40f, y - heroHeight * 0.09f, x + heroWidth * 0.34f, y + heroHeight * 0.18f, x + heroWidth * 0.25f, y + heroHeight * 0.28f)
+        cubicTo(x + heroWidth * 0.12f, y + heroHeight * 0.37f, x - heroWidth * 0.13f, y + heroHeight * 0.37f, x - heroWidth * 0.29f, y + heroHeight * 0.27f)
+        close()
+    }
+    drawPath(body, Color(0xFF3A7556).copy(alpha = 0.12f), style = Stroke(width = heroWidth * 0.13f))
+    drawPath(body, green)
+    drawPath(body, outline, style = Stroke(width = heroWidth * 0.045f))
 
-    // Cream helmet, dark glass, bright eyes and an expressive smile.
-    drawRoundRect(cream, Offset(x - heroWidth * 0.38f, y - heroHeight * 0.46f), Size(heroWidth * 0.76f, heroHeight * 0.46f), CornerRadius(heroWidth * 0.19f))
-    drawRoundRect(Color(0xFF9DE8E1), Offset(x - heroWidth * 0.29f, y - heroHeight * 0.37f), Size(heroWidth * 0.58f, heroHeight * 0.23f), CornerRadius(heroWidth * 0.095f))
-    drawRoundRect(dark, Offset(x - heroWidth * 0.255f, y - heroHeight * 0.335f), Size(heroWidth * 0.51f, heroHeight * 0.17f), CornerRadius(heroWidth * 0.07f))
-    drawCircle(Color.White, heroWidth * 0.042f, Offset(x - heroWidth * 0.105f, y - heroHeight * 0.255f))
-    drawCircle(Color.White, heroWidth * 0.042f, Offset(x + heroWidth * 0.105f, y - heroHeight * 0.255f))
-    drawCircle(Color(0xFF183849), heroWidth * 0.019f, Offset(x - heroWidth * 0.09f + lean * heroWidth * 0.025f, y - heroHeight * 0.245f))
-    drawCircle(Color(0xFF183849), heroWidth * 0.019f, Offset(x + heroWidth * 0.12f + lean * heroWidth * 0.025f, y - heroHeight * 0.245f))
-    drawLine(Color(0xFFB85F55), Offset(x - heroWidth * 0.07f, y - heroHeight * 0.12f), Offset(x + heroWidth * 0.07f, y - heroHeight * 0.12f), strokeWidth = heroHeight * 0.018f)
+    // The bright scarf follows the jump and adds a splash of color.
+    drawRoundRect(Color(0xFFFFA85C), Offset(x - heroWidth * 0.22f, y + heroHeight * 0.02f), Size(heroWidth * 0.44f, heroHeight * 0.09f), CornerRadius(heroHeight * 0.045f))
+    val scarfTail = Path().apply {
+        moveTo(x + heroWidth * 0.17f, y + heroHeight * 0.07f)
+        quadraticTo(x + heroWidth * (0.38f + lean * 0.08f), y + heroHeight * (0.12f + armWiggle / heroHeight), x + heroWidth * 0.35f, y + heroHeight * 0.22f)
+        lineTo(x + heroWidth * 0.20f, y + heroHeight * 0.17f)
+        close()
+    }
+    drawPath(scarfTail, Color(0xFFFFA85C))
 
-    // Antenna sparkle and helmet highlights add a handmade cartoon finish.
-    drawLine(Color(0xFF517E8A), Offset(x + heroWidth * 0.16f, y - heroHeight * 0.45f), Offset(x + heroWidth * 0.21f, y - heroHeight * 0.57f), strokeWidth = heroHeight * 0.025f)
-    drawCircle(Color(0xFFFFC56B), heroWidth * 0.055f, Offset(x + heroWidth * 0.22f, y - heroHeight * 0.58f))
-    drawCircle(Color.White.copy(alpha = 0.75f), heroWidth * 0.045f, Offset(x - heroWidth * 0.23f, y - heroHeight * 0.38f))
+    // Uneven eyes and freckles keep the face expressive and intentionally doodled.
+    drawCircle(cream, heroWidth * 0.13f, Offset(x - heroWidth * 0.12f, y - heroHeight * 0.17f))
+    drawCircle(cream, heroWidth * 0.105f, Offset(x + heroWidth * 0.13f, y - heroHeight * 0.16f))
+    drawCircle(outline, heroWidth * 0.052f, Offset(x - heroWidth * 0.09f + lean * heroWidth * 0.02f, y - heroHeight * 0.16f))
+    drawCircle(outline, heroWidth * 0.043f, Offset(x + heroWidth * 0.15f + lean * heroWidth * 0.02f, y - heroHeight * 0.15f))
+    drawCircle(Color.White, heroWidth * 0.018f, Offset(x - heroWidth * 0.105f, y - heroHeight * 0.18f))
+    drawCircle(Color.White, heroWidth * 0.016f, Offset(x + heroWidth * 0.138f, y - heroHeight * 0.17f))
+    drawCircle(Color(0xFFE98B81), heroWidth * 0.035f, Offset(x - heroWidth * 0.25f, y - heroHeight * 0.02f))
+    drawCircle(Color(0xFFE98B81), heroWidth * 0.03f, Offset(x + heroWidth * 0.25f, y - heroHeight * 0.025f))
+    drawCircle(outline, heroWidth * 0.018f, Offset(x - heroWidth * 0.30f, y + heroHeight * 0.03f))
+    drawCircle(outline, heroWidth * 0.014f, Offset(x - heroWidth * 0.25f, y + heroHeight * 0.055f))
+    val smile = Path().apply {
+        moveTo(x - heroWidth * 0.04f, y + heroHeight * 0.035f)
+        quadraticTo(x + heroWidth * 0.06f, y + heroHeight * 0.11f, x + heroWidth * 0.16f, y + heroHeight * 0.035f)
+    }
+    drawPath(smile, outline, style = Stroke(width = heroWidth * 0.026f))
+    drawRoundRect(cream, Offset(x + heroWidth * 0.025f, y + heroHeight * 0.035f), Size(heroWidth * 0.055f, heroHeight * 0.05f), CornerRadius(heroWidth * 0.015f))
+
+    // Spring power adds a short coil accent under both shoes.
     if (springActive) {
-        drawLine(Color(0xFF62D7AA), Offset(x - heroWidth * 0.16f, y + heroHeight * 0.50f), Offset(x - heroWidth * 0.16f, y + heroHeight * 0.58f), strokeWidth = heroHeight * 0.035f)
-        drawLine(Color(0xFF62D7AA), Offset(x + heroWidth * 0.16f, y + heroHeight * 0.50f), Offset(x + heroWidth * 0.16f, y + heroHeight * 0.58f), strokeWidth = heroHeight * 0.035f)
+        for (foot in listOf(-1f, 1f)) {
+            val footX = x + foot * heroWidth * 0.18f
+            for (turn in 0..2) {
+                val yy = y + heroHeight * (0.52f + turn * 0.045f)
+                drawLine(Color(0xFF62D7AA), Offset(footX - heroWidth * 0.055f, yy), Offset(footX + heroWidth * 0.055f, yy - heroHeight * 0.025f), strokeWidth = heroWidth * 0.035f)
+            }
+        }
     }
 }
 
@@ -1090,14 +1104,19 @@ private fun DoodleJumpGame(onBack: () -> Unit) {
                 val width = size.width
                 val height = size.height
                 for (index in 0 until 19) {
-                    val starX = ((index * 73 + 29) % 101) / 100f * width
-                    val starY = ((index * 47 + 13) % 97) / 100f * height
-                    val twinkle = 0.5f + 0.5f * sin(doodleAnimTime * (1.4f + index % 3 * 0.35f) + index)
-                    val radius = 1.2f + twinkle * 1.8f
-                    drawCircle(boardColors.primary.copy(alpha = 0.07f + twinkle * 0.16f), radius, Offset(starX, starY))
-                    if (index % 5 == 0) {
-                        drawLine(boardColors.primary.copy(alpha = twinkle * 0.18f), Offset(starX - radius * 2.3f, starY), Offset(starX + radius * 2.3f, starY), strokeWidth = 1f)
-                        drawLine(boardColors.primary.copy(alpha = twinkle * 0.18f), Offset(starX, starY - radius * 2.3f), Offset(starX, starY + radius * 2.3f), strokeWidth = 1f)
+                    val baseX = ((index * 73 + 29) % 101) / 100f * width
+                    val baseY = ((index * 47 + 13) % 97) / 100f * height
+                    val phase = doodleAnimTime * (0.65f + index % 3 * 0.22f) + index * 1.4f
+                    val particleX = baseX + sin(phase) * width * 0.012f
+                    val particleY = baseY + sin(phase * 0.8f + 1f) * height * 0.009f
+                    val pulse = 0.5f + 0.5f * sin(phase * 1.3f)
+                    val radius = 1.2f + pulse * 1.6f
+                    val tint = if (index % 2 == 0) boardColors.primary else ArcadeGame.DOODLE_JUMP.accent
+                    val center = Offset(particleX, particleY)
+                    drawCircle(tint.copy(alpha = 0.035f + pulse * 0.055f), radius * 3f, center)
+                    drawCircle(tint.copy(alpha = 0.09f + pulse * 0.1f), radius, center)
+                    if (index % 4 == 0) {
+                        drawLine(tint.copy(alpha = 0.08f), Offset(particleX - radius * 2.8f, particleY + radius), center, strokeWidth = radius * 0.45f)
                     }
                 }
                 platforms.forEachIndexed { index, platform ->

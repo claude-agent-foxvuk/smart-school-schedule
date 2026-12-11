@@ -2,7 +2,6 @@ package ru.smartschedule.app
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -300,48 +299,41 @@ private fun paletteFor(mood: Mood, scheme: androidx.compose.material3.ColorSchem
 }
 
 @Composable
-private fun CosmicBackdrop(modifier: Modifier = Modifier) {
+private fun ParticleBackdrop(modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    val motion = rememberInfiniteTransition(label = "ambient-cosmos")
+    val motion = rememberInfiniteTransition(label = "ambient-particle-field")
     val drift by motion.animateFloat(
         initialValue = 0f,
         targetValue = 6.28318f,
-        animationSpec = infiniteRepeatable(tween(28000, easing = LinearEasing), RepeatMode.Restart),
-        label = "cosmic-nebula-drift"
+        animationSpec = infiniteRepeatable(tween(26000, easing = LinearEasing), RepeatMode.Restart),
+        label = "particle-drift"
     )
-    val twinkle by motion.animateFloat(
+    val breathe by motion.animateFloat(
         initialValue = 0f,
         targetValue = 6.28318f,
-        animationSpec = infiniteRepeatable(tween(7400, easing = LinearEasing), RepeatMode.Restart),
-        label = "cosmic-star-twinkle"
+        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart),
+        label = "particle-breathe"
     )
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val radius = maxOf(w, h) * 0.57f
-        val first = Offset(w * (0.16f + 0.055f * sin(drift)), h * (0.18f + 0.035f * sin(drift * 0.7f)))
-        val second = Offset(w * (0.88f + 0.045f * sin(drift + 2f)), h * (0.75f + 0.055f * sin(drift * 0.65f + 1f)))
-        drawCircle(
-            Brush.radialGradient(listOf(colors.primary.copy(alpha = 0.10f), colors.tertiary.copy(alpha = 0.045f), Color.Transparent), center = first, radius = radius),
-            radius,
-            first
-        )
-        drawCircle(
-            Brush.radialGradient(listOf(colors.secondary.copy(alpha = 0.075f), colors.primary.copy(alpha = 0.035f), Color.Transparent), center = second, radius = radius * 0.82f),
-            radius * 0.82f,
-            second
-        )
-        for (index in 0 until 30) {
-            val x = ((index * 73 + 29) % 101) / 100f * w
-            val y = ((index * 47 + 13) % 97) / 100f * h
-            val shimmer = 0.5f + 0.5f * sin(twinkle * (0.7f + index % 4 * 0.13f) + index * 1.7f)
-            val starRadius = (0.8f + shimmer * 1.5f) * density
-            val alpha = 0.025f + shimmer * 0.075f
-            drawCircle(colors.primary.copy(alpha = alpha), starRadius, Offset(x, y))
-            if (index % 6 == 0) {
-                val ray = starRadius * (1.7f + shimmer)
-                drawLine(colors.tertiary.copy(alpha = alpha * 0.8f), Offset(x - ray, y), Offset(x + ray, y), strokeWidth = density)
-                drawLine(colors.tertiary.copy(alpha = alpha * 0.8f), Offset(x, y - ray), Offset(x, y + ray), strokeWidth = density)
+        val palette = listOf(colors.primary, colors.secondary, colors.tertiary)
+        for (index in 0 until 24) {
+            val baseX = ((index * 73 + 29) % 101) / 100f * w
+            val baseY = ((index * 47 + 13) % 97) / 100f * h
+            val phase = drift * (0.35f + index % 4 * 0.11f) + index * 1.73f
+            val x = baseX + sin(phase) * 8f * density
+            val y = baseY + sin(phase * 0.72f + breathe) * 12f * density
+            val pulse = 0.5f + 0.5f * sin(breathe + index * 1.31f)
+            val radius = (1.1f + pulse * 1.5f) * density
+            val tint = palette[index % palette.size]
+            val center = Offset(x, y)
+            drawCircle(tint.copy(alpha = 0.035f + pulse * 0.035f), radius * 3.2f, center)
+            drawCircle(tint.copy(alpha = 0.07f + pulse * 0.08f), radius, center)
+            if (index % 4 == 0) {
+                val tail = Offset(x - sin(phase) * radius * 2.5f, y + sin(phase + 1f) * radius * 1.8f)
+                drawLine(tint.copy(alpha = 0.055f), tail, center, strokeWidth = radius * 0.55f)
+                drawCircle(colors.tertiary.copy(alpha = 0.11f), radius * 0.36f, tail)
             }
         }
     }
@@ -527,7 +519,7 @@ internal fun ScheduleRoot(
             )))
             .safeDrawingPadding()
     ) {
-        CosmicBackdrop(Modifier.fillMaxSize())
+        ParticleBackdrop(Modifier.fillMaxSize())
         val currentData = data
         if (currentData == null) {
             val failure = loadError
@@ -1021,8 +1013,8 @@ private fun HeroCard(state: HeroState, nowMillis: Long) {
     val todayLabel = remember(LocalDate.now()) { LocalDate.now().format(HeroDateFormatter) }
     val palette = paletteFor(state.mood, scheme)
     val isUrgent = state.mood == Mood.ALARM || state.mood == Mood.CRITICAL
-    val container by animateColorAsState(palette.container, spring(stiffness = Spring.StiffnessLow), label = "expressive-hero-color")
-    val corner by animateDpAsState(if (isUrgent) 38.dp else 28.dp, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow), label = "expressive-hero-shape")
+    val container = palette.container
+    val corner = if (isUrgent) 38.dp else 28.dp
     val shape = RoundedCornerShape(topStart = corner, topEnd = 22.dp, bottomEnd = corner, bottomStart = 22.dp)
     val infinite = rememberInfiniteTransition(label = "countdown-pulse")
     val pulse by infinite.animateFloat(
@@ -1043,7 +1035,7 @@ private fun HeroCard(state: HeroState, nowMillis: Long) {
     val progress by animateFloatAsState(state.progress, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow), label = "lesson-progress")
 
     Surface(
-        modifier = Modifier.fillMaxWidth().graphicsLayer(translationX = shake),
+        modifier = Modifier.fillMaxWidth(),
         shape = shape,
         color = container,
         contentColor = palette.onContainer,
@@ -1060,7 +1052,7 @@ private fun HeroCard(state: HeroState, nowMillis: Long) {
                 if (state.detail.isNotBlank()) Text(state.detail, style = MaterialTheme.typography.titleMedium, color = palette.onContainer.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 state.current?.takeIf { state.mood != Mood.DONE }?.let { RoomBadge("ТВОЙ КАБИНЕТ", it.lesson.room.ifBlank { "-" }, palette) }
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(state.timer, modifier = Modifier.graphicsLayer(scaleX = scale, scaleY = scale), style = MaterialTheme.typography.displayLarge, color = palette.accent, fontWeight = FontWeight.Black)
+                    Text(state.timer, modifier = Modifier.graphicsLayer(scaleX = scale, scaleY = scale, translationX = shake), style = MaterialTheme.typography.displayLarge, color = palette.accent, fontWeight = FontWeight.Black)
                     Text(state.timerCaption, style = MaterialTheme.typography.labelLarge, color = palette.onContainer.copy(alpha = 0.78f))
                     if (state.durationMinutes > 0) {
                         Row(
@@ -1181,7 +1173,7 @@ private fun LessonCard(item: LessonAt, isCurrent: Boolean, isNext: Boolean, isRe
         isNext -> scheme.secondary
         else -> scheme.outline
     }
-    val corner by animateDpAsState(if (selected) 26.dp else 18.dp, spring(dampingRatio = 0.72f), label = "lesson-corner-${item.index}")
+    val corner = if (selected) 26.dp else 18.dp
     val shape = RoundedCornerShape(topStart = corner, topEnd = 18.dp, bottomEnd = corner, bottomStart = 18.dp)
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1241,14 +1233,13 @@ private fun NeuralNetworkScreen(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.Center
     ) {
         Surface(
-            modifier = Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse; rotationZ = tilt },
             shape = RoundedCornerShape(32.dp),
             color = colors.primaryContainer.copy(alpha = 0.58f),
             border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.16f))
         ) {
             AppGlyphIcon(
                 AppGlyph.AI_STARS,
-                modifier = Modifier.padding(24.dp).size(72.dp),
+                modifier = Modifier.padding(24.dp).size(72.dp).graphicsLayer { scaleX = pulse; scaleY = pulse; rotationZ = tilt },
                 tint = colors.primary,
                 cutout = colors.primaryContainer.copy(alpha = 0.58f)
             )
