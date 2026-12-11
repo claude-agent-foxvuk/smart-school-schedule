@@ -95,9 +95,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -1248,11 +1246,11 @@ private fun NeuralNetworkScreen(
     var codeError by remember { mutableStateOf(false) }
     val description = buildAnnotatedString {
         pushStringAnnotation(tag = "unlock_local", annotation = "local")
-        withStyle(SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) { append("Локально") }
+        append("Локально")
         pop()
         append(" будет работать ")
         pushStringAnnotation(tag = "unlock_neural", annotation = "neural")
-        withStyle(SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) { append("нейросеть") }
+        append("нейросеть")
         pop()
         append(" - без интернета, для развлечений.")
     }
