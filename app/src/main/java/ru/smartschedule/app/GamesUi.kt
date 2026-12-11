@@ -3,6 +3,12 @@ package ru.smartschedule.app
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -109,7 +115,7 @@ internal fun GamesScreen(modifier: Modifier = Modifier) {
 private fun GameCatalog(onPlay: (ArcadeGame) -> Unit) {
     Column(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.surfaceContainerLow)))
+            .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surface.copy(alpha = 0.93f), MaterialTheme.colorScheme.background.copy(alpha = 0.91f), MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f))))
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 17.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(15.dp)
@@ -157,6 +163,10 @@ private fun GameCatalog(onPlay: (ArcadeGame) -> Unit) {
 
 @Composable
 private fun GameArtwork(game: ArcadeGame, modifier: Modifier = Modifier) {
+    if (game == ArcadeGame.DOODLE_JUMP) {
+        DoodleJumpArtwork(modifier)
+        return
+    }
     Canvas(modifier.clip(RoundedCornerShape(22.dp)).background(game.accent.copy(alpha = 0.13f))) {
         val unit = size.minDimension / 7f
         when (game) {
@@ -186,14 +196,7 @@ private fun GameArtwork(game: ArcadeGame, modifier: Modifier = Modifier) {
                     drawRoundRect(if (index % 3 == 0) game.accent else game.accent.copy(alpha = 0.72f), Offset(x * unit, y * unit), Size(unit * 0.86f, unit * 0.86f), CornerRadius(unit * 0.2f))
                 }
             }
-            ArcadeGame.DOODLE_JUMP -> {
-                listOf(1.2f, 2.4f, 4.0f, 5.3f).forEachIndexed { index, y ->
-                    drawRoundRect(game.accent.copy(alpha = 0.7f + (index % 2) * 0.1f), Offset((1.0f + (index % 2) * 2.2f) * unit, y * unit), Size(2.1f * unit, 0.42f * unit), CornerRadius(unit * 0.2f))
-                }
-                drawCircle(Color(0xFFFFD66B), 0.9f * unit, Offset(3.5f * unit, 3.25f * unit))
-                drawCircle(Color(0xFF243744), 0.12f * unit, Offset(3.25f * unit, 3.1f * unit))
-                drawCircle(Color(0xFF243744), 0.12f * unit, Offset(3.75f * unit, 3.1f * unit))
-            }
+            ArcadeGame.DOODLE_JUMP -> Unit
             ArcadeGame.TIC_TAC_TOE -> {
                 for (line in 0..2) {
                     val x = (2.1f + line * 1.25f) * unit
@@ -218,6 +221,40 @@ private fun GameArtwork(game: ArcadeGame, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun DoodleJumpArtwork(modifier: Modifier) {
+    val motion = rememberInfiniteTransition(label = "doodle-card-motion")
+    val phase by motion.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.28318f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
+        label = "doodle-card-bob"
+    )
+    Canvas(modifier.clip(RoundedCornerShape(22.dp)).background(ArcadeGame.DOODLE_JUMP.accent.copy(alpha = 0.13f))) {
+        val unit = size.minDimension / 7f
+        for (index in 0 until 5) {
+            val sx = ((index * 31 + 13) % 67) / 10f * unit
+            val sy = ((index * 19 + 7) % 61) / 10f * unit
+            val blink = 0.35f + 0.65f * (0.5f + 0.5f * sin(phase + index))
+            drawCircle(Color.White.copy(alpha = blink * 0.8f), unit * 0.07f, Offset(sx, sy))
+        }
+        listOf(1.25f to 5.45f, 4.65f to 4.55f).forEachIndexed { index, (x, y) ->
+            val platformColor = if (index == 0) Color(0xFF55C794) else ArcadeGame.DOODLE_JUMP.accent
+            drawRoundRect(platformColor.copy(alpha = 0.24f), Offset(x * unit, y * unit + unit * 0.16f), Size(unit * 1.9f, unit * 0.34f), CornerRadius(unit * 0.18f))
+            drawRoundRect(platformColor, Offset(x * unit, y * unit), Size(unit * 1.9f, unit * 0.31f), CornerRadius(unit * 0.16f))
+        }
+        drawDoodleHero(
+            center = Offset(size.width * 0.51f, size.height * (0.56f + 0.045f * sin(phase))),
+            heroWidth = unit * 3.0f,
+            heroHeight = unit * 3.15f,
+            animationTime = phase,
+            lean = 0.34f * sin(phase * 0.5f),
+            jetpackActive = false,
+            springActive = false
+        )
+    }
+}
+
+@Composable
 private fun GameSession(game: ArcadeGame, onBack: () -> Unit) {
     when (game) {
         ArcadeGame.SNAKE -> SnakeGame(onBack)
@@ -233,7 +270,7 @@ private fun GameSession(game: ArcadeGame, onBack: () -> Unit) {
 private fun GameSessionColumn(game: ArcadeGame, score: Int, onBack: () -> Unit, scoreLabel: String = "ОЧКИ", scrollEnabled: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.surfaceContainerLow)))
+            .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surface.copy(alpha = 0.93f), MaterialTheme.colorScheme.background.copy(alpha = 0.91f), MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f))))
             .verticalScroll(rememberScrollState(), enabled = scrollEnabled)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp)

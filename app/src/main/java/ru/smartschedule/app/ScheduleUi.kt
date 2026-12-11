@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -299,6 +300,54 @@ private fun paletteFor(mood: Mood, scheme: androidx.compose.material3.ColorSchem
 }
 
 @Composable
+private fun CosmicBackdrop(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val motion = rememberInfiniteTransition(label = "ambient-cosmos")
+    val drift by motion.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.28318f,
+        animationSpec = infiniteRepeatable(tween(28000, easing = LinearEasing), RepeatMode.Restart),
+        label = "cosmic-nebula-drift"
+    )
+    val twinkle by motion.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.28318f,
+        animationSpec = infiniteRepeatable(tween(7400, easing = LinearEasing), RepeatMode.Restart),
+        label = "cosmic-star-twinkle"
+    )
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val radius = maxOf(w, h) * 0.57f
+        val first = Offset(w * (0.16f + 0.055f * sin(drift)), h * (0.18f + 0.035f * sin(drift * 0.7f)))
+        val second = Offset(w * (0.88f + 0.045f * sin(drift + 2f)), h * (0.75f + 0.055f * sin(drift * 0.65f + 1f)))
+        drawCircle(
+            Brush.radialGradient(listOf(colors.primary.copy(alpha = 0.10f), colors.tertiary.copy(alpha = 0.045f), Color.Transparent), center = first, radius = radius),
+            radius,
+            first
+        )
+        drawCircle(
+            Brush.radialGradient(listOf(colors.secondary.copy(alpha = 0.075f), colors.primary.copy(alpha = 0.035f), Color.Transparent), center = second, radius = radius * 0.82f),
+            radius * 0.82f,
+            second
+        )
+        for (index in 0 until 30) {
+            val x = ((index * 73 + 29) % 101) / 100f * w
+            val y = ((index * 47 + 13) % 97) / 100f * h
+            val shimmer = 0.5f + 0.5f * sin(twinkle * (0.7f + index % 4 * 0.13f) + index * 1.7f)
+            val starRadius = (0.8f + shimmer * 1.5f) * density
+            val alpha = 0.025f + shimmer * 0.075f
+            drawCircle(colors.primary.copy(alpha = alpha), starRadius, Offset(x, y))
+            if (index % 6 == 0) {
+                val ray = starRadius * (1.7f + shimmer)
+                drawLine(colors.tertiary.copy(alpha = alpha * 0.8f), Offset(x - ray, y), Offset(x + ray, y), strokeWidth = density)
+                drawLine(colors.tertiary.copy(alpha = alpha * 0.8f), Offset(x, y - ray), Offset(x, y + ray), strokeWidth = density)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ScheduleRoot(
     importedBackupJson: String?,
     isAppInForeground: Boolean,
@@ -478,6 +527,7 @@ internal fun ScheduleRoot(
             )))
             .safeDrawingPadding()
     ) {
+        CosmicBackdrop(Modifier.fillMaxSize())
         val currentData = data
         if (currentData == null) {
             val failure = loadError
@@ -1243,6 +1293,10 @@ private fun NeuralNetworkScreen(modifier: Modifier = Modifier) {
 @Composable
 private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val homeScale by animateFloatAsState(if (screen == Screen.HOME) 1.08f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "nav-home-scale")
+    val gamesScale by animateFloatAsState(if (screen == Screen.GAMES) 1.08f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "nav-games-scale")
+    val neuralScale by animateFloatAsState(if (screen == Screen.NEURAL) 1.08f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "nav-neural-scale")
+    val settingsScale by animateFloatAsState(if (screen == Screen.SETTINGS) 1.08f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "nav-settings-scale")
     val navMotion = rememberInfiniteTransition(label = "neural-tab-motion")
     val starPulse by navMotion.animateFloat(
         initialValue = 0.94f,
@@ -1263,7 +1317,7 @@ private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
             icon = {
                 AppGlyphIcon(
                     AppGlyph.TODAY,
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.size(26.dp).graphicsLayer { scaleX = homeScale; scaleY = homeScale },
                     tint = if (screen == Screen.HOME) colors.onSecondaryContainer else colors.onSurfaceVariant,
                     cutout = colors.secondaryContainer
                 )
@@ -1277,7 +1331,7 @@ private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
             icon = {
                 AppGlyphIcon(
                     AppGlyph.GAMEPAD,
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.size(26.dp).graphicsLayer { scaleX = gamesScale; scaleY = gamesScale },
                     tint = if (screen == Screen.GAMES) colors.onSecondaryContainer else colors.onSurfaceVariant,
                     cutout = colors.secondaryContainer
                 )
@@ -1291,7 +1345,7 @@ private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
             icon = {
                 AppGlyphIcon(
                     AppGlyph.AI_STARS,
-                    modifier = Modifier.size(26.dp).graphicsLayer { scaleX = starPulse; scaleY = starPulse },
+                    modifier = Modifier.size(26.dp).graphicsLayer { scaleX = starPulse * neuralScale; scaleY = starPulse * neuralScale },
                     tint = if (screen == Screen.NEURAL) colors.onSecondaryContainer else colors.onSurfaceVariant,
                     cutout = colors.secondaryContainer
                 )
@@ -1312,7 +1366,7 @@ private fun AppNavigationBar(screen: Screen, onNavigate: (Screen) -> Unit) {
             icon = {
                 AppGlyphIcon(
                     AppGlyph.TUNE,
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.size(26.dp).graphicsLayer { scaleX = settingsScale; scaleY = settingsScale },
                     tint = if (screen == Screen.SETTINGS) colors.onSecondaryContainer else colors.onSurfaceVariant,
                     cutout = colors.secondaryContainer
                 )
