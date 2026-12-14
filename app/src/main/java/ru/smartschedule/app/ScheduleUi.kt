@@ -470,7 +470,7 @@ internal fun ScheduleRoot(
             } finally {
                 updateCheckComplete = true
             }
-            delay(10_000)
+            delay(60_000)
         }
     }
 
