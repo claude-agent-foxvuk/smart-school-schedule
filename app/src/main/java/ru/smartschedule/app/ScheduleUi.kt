@@ -20,6 +20,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -87,6 +88,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -94,6 +96,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -1365,46 +1369,6 @@ private data class NeuralPreviewChat(val id: Long, val title: String, val messag
 private data class NeuralPreviewState(val chats: List<NeuralPreviewChat>, val activeChatId: Long = 1L, val nextChatId: Long = 2L)
 private data class NeuralChatAction(val chatId: Long, val delete: Boolean)
 
-private fun generateMarkovReply(prompt: String, contextSeed: String): String {
-    val corpus = """
-        сегодня хороший день для маленьких идей иногда перемена помогает увидеть расписание по новому
-        я думаю что вопрос открывает дверь за которой может сидеть кот и рассуждать о математике
-        если спросить у облака дорогу оно ответит дождем и чашкой горячего чая
-        новая привычка начинается с одного шага а большой план иногда любит короткий перерыв
-        в коридоре тихо часы идут вперед и где то рядом уже прячется смешная история
-        хороший вопрос может привести к неожиданному ответу и подарить повод улыбнуться
-        иногда простая мысль становится началом интересного разговора о школе и друзьях
-        перемена подходит для отдыха прогулки и новых историй про роботов и космос
-        кот внимательно смотрит на задачу потом выбирает поспать и все равно находит решение
-    """.trimIndent().lowercase().let { text ->
-        Regex("[\\p{L}]+|[.!?]").findAll(text).map { it.value }.toList()
-    }
-    val transitions = mutableMapOf<Pair<String, String>, MutableList<String>>()
-    corpus.windowed(3).forEach { window ->
-        transitions.getOrPut(window[0] to window[1]) { mutableListOf() }.add(window[2])
-    }
-    val random = kotlin.random.Random("$prompt:$contextSeed".hashCode())
-    val promptWords = Regex("[\\p{L}]+")
-        .findAll("$contextSeed $prompt".lowercase())
-        .map { it.value }
-        .toSet()
-    val keys = transitions.keys.filter { (first, second) ->
-        first.firstOrNull()?.isLetter() == true && second.firstOrNull()?.isLetter() == true
-    }
-    val relatedKeys = keys.filter { (first, second) -> first in promptWords || second in promptWords }
-    val start = (relatedKeys.ifEmpty { keys }).random(random)
-    var (first, second) = start
-    val result = mutableListOf(first, second)
-    for (step in 0 until 30) {
-        val next = transitions[first to second]?.random(random) ?: break
-        result += next
-        first = second
-        second = next
-    }
-    val generated = result.joinToString(" ").replace(Regex("\\s+([.!?])"), "$1")
-    return generated.replaceFirstChar { it.uppercaseChar() }
-}
-
 @Composable
 private fun NeuralChatPreview(
     modifier: Modifier = Modifier,
@@ -1415,8 +1379,6 @@ private fun NeuralChatPreview(
     var state by remember { mutableStateOf(initialState) }
     var showChatList by remember { mutableStateOf(false) }
     var modelsExpanded by remember { mutableStateOf(false) }
-    var selectedModel by remember { mutableStateOf("Марковская цепь") }
-    var promptDraft by remember { mutableStateOf("") }
     var showNoModelsDialog by remember { mutableStateOf(false) }
     var openChatMenuId by remember { mutableStateOf<Long?>(null) }
     var chatAction by remember { mutableStateOf<NeuralChatAction?>(null) }
@@ -1434,34 +1396,6 @@ private fun NeuralChatPreview(
         val chat = NeuralPreviewChat(state.nextChatId, "Новый чат")
         commitState(state.copy(chats = chats + chat, activeChatId = chat.id, nextChatId = state.nextChatId + 1L))
         showChatList = false
-    }
-
-    fun addMarkovExchange(prompt: String) {
-        if (selectedModel != "Марковская цепь") {
-            showNoModelsDialog = true
-            return
-        }
-        val current = state
-        val chat = current.chats.firstOrNull { it.id == current.activeChatId } ?: return
-        val previousContext = chat.messages.takeLast(8).joinToString(" ") { it.text }
-        val seed = "$prompt:$previousContext:${chat.messages.size}:${chat.id}"
-        val messages = chat.messages + listOf(
-            NeuralPreviewMessage(System.nanoTime(), true, prompt),
-            NeuralPreviewMessage(System.nanoTime() + 1L, false, generateMarkovReply(prompt, seed))
-        )
-        val title = if (chat.messages.isEmpty() && chat.title == "Новый чат") prompt.take(28) else chat.title
-        commitState(current.copy(chats = current.chats.map { if (it.id == chat.id) it.copy(title = title, messages = messages) else it }))
-    }
-
-    fun sendPrompt() {
-        val prompt = promptDraft.trim()
-        if (prompt.isEmpty()) return
-        if (selectedModel != "Марковская цепь") {
-            showNoModelsDialog = true
-            return
-        }
-        addMarkovExchange(prompt)
-        promptDraft = ""
     }
 
     Column(modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp)) {
@@ -1484,17 +1418,10 @@ private fun NeuralChatPreview(
                 Text(if (showChatList) "Чаты" else "Нейросеть", style = MaterialTheme.typography.titleLarge, color = colors.onSurface, fontWeight = FontWeight.Bold)
                 Text(if (showChatList) "${chats.size} в этом сеансе" else activeChat.title, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Surface(
-                shape = CircleShape,
-                color = colors.secondaryContainer
-            ) {
+            Surface(shape = CircleShape, color = colors.secondaryContainer) {
                 Text("ALPHA", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = colors.onSecondaryContainer, fontWeight = FontWeight.Bold)
             }
-            Surface(
-                onClick = ::createChat,
-                shape = CircleShape,
-                color = colors.primaryContainer
-            ) {
+            Surface(onClick = ::createChat, shape = CircleShape, color = colors.primaryContainer) {
                 Text("＋", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), style = MaterialTheme.typography.titleMedium, color = colors.onPrimaryContainer, fontWeight = FontWeight.Bold)
             }
         }
@@ -1512,11 +1439,7 @@ private fun NeuralChatPreview(
                     verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     items(chats, key = { it.id }) { chat ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(
                                 onClick = { commitState(state.copy(activeChatId = chat.id)); showChatList = false },
                                 modifier = Modifier.weight(1f),
@@ -1530,9 +1453,7 @@ private fun NeuralChatPreview(
                                 }
                             }
                             Box {
-                                TextButton(onClick = { openChatMenuId = chat.id }) {
-                                    Text("⋮", style = MaterialTheme.typography.titleLarge, color = colors.onSurfaceVariant)
-                                }
+                                TextButton(onClick = { openChatMenuId = chat.id }) { Text("⋮", style = MaterialTheme.typography.titleLarge, color = colors.onSurfaceVariant) }
                                 DropdownMenu(expanded = openChatMenuId == chat.id, onDismissRequest = { openChatMenuId = null }) {
                                     DropdownMenuItem(
                                         text = { Text("Переименовать") },
@@ -1561,18 +1482,11 @@ private fun NeuralChatPreview(
                         }
                         Text("Чем займёмся?", style = MaterialTheme.typography.headlineSmall, color = colors.onSurface, fontWeight = FontWeight.Bold)
                         Text(
-                            "Марковская цепь собирает ответы из переходов между словами. Напиши сообщение или выбери пример. Это простая статистическая модель, не большая языковая модель.",
+                            "Чат и список моделей готовы. Пока на устройстве нет установленной модели для ответов.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                            listOf("Привет!", "Скажи шутку", "Случайная мысль").forEach { prompt ->
-                                Surface(onClick = { addMarkovExchange(prompt) }, shape = CircleShape, color = colors.secondaryContainer) {
-                                    Text(prompt, Modifier.padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSecondaryContainer)
-                                }
-                            }
-                        }
                     }
                 } else {
                     LazyColumn(
@@ -1581,26 +1495,19 @@ private fun NeuralChatPreview(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(activeChat.messages, key = { it.id }) { message ->
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start
-                            ) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start) {
                                 Surface(
                                     modifier = Modifier.widthIn(max = 310.dp),
                                     shape = RoundedCornerShape(20.dp),
                                     color = if (message.fromUser) colors.primaryContainer else colors.surfaceContainerHigh
                                 ) {
-                                    Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        if (!message.fromUser) Text("МАРКОВСКАЯ ЦЕПЬ",  style = MaterialTheme.typography.labelSmall, color = colors.tertiary, fontWeight = FontWeight.Bold)
-                                        Text(message.text, style = MaterialTheme.typography.bodyMedium, color = if (message.fromUser) colors.onPrimaryContainer else colors.onSurface)
-                                    }
+                                    Text(message.text, Modifier.padding(horizontal = 14.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyMedium, color = if (message.fromUser) colors.onPrimaryContainer else colors.onSurface)
                                 }
                             }
                         }
                     }
                 }
             }
-
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -1618,11 +1525,11 @@ private fun NeuralChatPreview(
                             border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
                         ) {
                             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Text(selectedModel, style = MaterialTheme.typography.labelLarge, color = colors.onSurface, fontWeight = FontWeight.SemiBold)
+                                Text("Ничего", style = MaterialTheme.typography.labelLarge, color = colors.onSurface, fontWeight = FontWeight.SemiBold)
                                 Text("⌄", style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant)
                             }
                         }
-                        Text(if (selectedModel == "Ничего") "0 параметров" else "офлайн", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text("0 параметров", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     }
                     DropdownMenu(expanded = modelsExpanded, onDismissRequest = { modelsExpanded = false }) {
                         Text("Модели", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, fontWeight = FontWeight.Bold)
@@ -1630,52 +1537,27 @@ private fun NeuralChatPreview(
                         DropdownMenuItem(
                             text = {
                                 Column {
-                                    Text("Марковская цепь", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
-                                    Text("Локальная генерация по переходам слов", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                                }
-                            },
-                            onClick = { selectedModel = "Марковская цепь"; modelsExpanded = false }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Column {
                                     Text("Ничего", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
                                     Text("0 параметров", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                                 }
                             },
-                            onClick = { selectedModel = "Ничего"; modelsExpanded = false }
+                            onClick = { modelsExpanded = false }
                         )
                     }
-                    if (selectedModel == "Марковская цепь") {
-                        OutlinedTextField(
-                            value = promptDraft,
-                            onValueChange = { promptDraft = it.take(500) },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Напиши сообщение...") },
-                            trailingIcon = {
-                                TextButton(onClick = ::sendPrompt, enabled = promptDraft.isNotBlank()) {
-                                    Text("↑", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                }
-                            },
-                            maxLines = 4,
-                            shape = RoundedCornerShape(17.dp)
-                        )
-                    } else {
-                        Surface(
-                            onClick = { showNoModelsDialog = true },
-                            shape = RoundedCornerShape(17.dp),
-                            color = colors.surface,
-                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f))
-                        ) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Спроси что-нибудь...", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                                Surface(shape = CircleShape, color = colors.primary.copy(alpha = 0.35f)) {
-                                    Text("↑", Modifier.padding(horizontal = 11.dp, vertical = 5.dp), style = MaterialTheme.typography.titleMedium, color = colors.onPrimary, fontWeight = FontWeight.Bold)
-                                }
+                    Surface(
+                        onClick = { showNoModelsDialog = true },
+                        shape = RoundedCornerShape(17.dp),
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f))
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Спроси что-нибудь...", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                            Surface(shape = CircleShape, color = colors.primary.copy(alpha = 0.35f)) {
+                                Text("↑", Modifier.padding(horizontal = 11.dp, vertical = 5.dp), style = MaterialTheme.typography.titleMedium, color = colors.onPrimary, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
-                    Text("Марковская цепь работает офлайн", Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    Text("Локальная работа без интернета", Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
             }
         }
@@ -1837,6 +1719,7 @@ private fun SettingsScreen(
     var logFilter by remember { mutableStateOf("") }
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
     val presets = remember(data.savedPresets) { Timetable.builtInPresets + data.savedPresets }
     val selectedPreset = presets.firstOrNull { it.id == selectedPresetId } ?: presets.first()
     val filteredLog = remember(logContent, logFilter) {
@@ -1963,6 +1846,35 @@ private fun SettingsScreen(
                     ) { Text("Просмотреть журнал", color = MaterialTheme.colorScheme.primary) }
                     OutlinedButton(onClick = onExportLogs, modifier = Modifier.fillMaxWidth()) {
                         Text("Сохранить диагностический лог", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            item(key = "creators") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeading("Создатели", "Разработка приложения")
+                    Surface(
+                        onClick = { uriHandler.openUri("https://github.com/FoxVukOff") },
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_github_mark),
+                                contentDescription = "GitHub",
+                                modifier = Modifier.size(28.dp),
+                                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface)
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text("FoxVuk", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                                Text("GitHub · FoxVukOff", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("↗", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
