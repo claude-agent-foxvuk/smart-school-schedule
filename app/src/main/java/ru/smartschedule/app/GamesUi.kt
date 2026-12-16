@@ -571,23 +571,136 @@ private fun canFitBlast(board: List<List<Boolean>>, piece: BlastPiece, left: Int
 private fun blastHasAnyFit(board: List<List<Boolean>>, shape: BlastShape): Boolean =
     (0 until BLAST_SIZE).any { row -> (0 until BLAST_SIZE).any { col -> canFitBlast(board, shape, col, row) } }
 
-/** Deals three fixed-orientation pieces, preferring trays where all three currently fit. */
-private fun randomBlastTray(board: List<List<Boolean>>): List<BlastPiece>? {
-    val fittingShapes = BLAST_SHAPE_TEMPLATES.filter { blastHasAnyFit(board, it) }
-    if (fittingShapes.isEmpty()) return null
-    var chosen: List<BlastShape>? = null
-    var fallback: List<BlastShape>? = null
-    for (attempt in 0 until 80) {
-        val candidate = List(3) { BLAST_SHAPE_TEMPLATES.random() }
-        if (fallback == null && candidate.any { it in fittingShapes }) fallback = candidate
-        if (candidate.all { it in fittingShapes }) {
-            chosen = candidate
-            break
+private enum class BlastDirectorMode { PURE_RANDOM, HELPFUL, CHALLENGE, SUDDEN_DEATH }
+private data class BlastMaskResult(val board: Long, val rows: Set<Int>, val cols: Set<Int>)
+
+private val BLAST_ROW_MASKS = List(BLAST_SIZE) { row -> 0xFFL shl (row * BLAST_SIZE) }
+private val BLAST_COL_MASKS = List(BLAST_SIZE) { col ->
+    (0 until BLAST_SIZE).fold(0L) { mask, row -> mask or (1L shl (row * BLAST_SIZE + col)) }
+}
+private val BLAST_PLACEMENT_MASKS: Map<Int, List<Long>> = BLAST_SHAPE_TEMPLATES.associate { shape ->
+    shape.id to buildList {
+        for (top in 0..(BLAST_SIZE - shape.height)) for (left in 0..(BLAST_SIZE - shape.width)) {
+            var mask = 0L
+            shape.blocks.forEach { (dx, dy) -> mask = mask or (1L shl ((top + dy) * BLAST_SIZE + left + dx)) }
+            add(mask)
         }
     }
-    val shapes = chosen ?: fallback ?: listOf(fittingShapes.random(), BLAST_SHAPE_TEMPLATES.random(), BLAST_SHAPE_TEMPLATES.random())
+}
+
+private fun blastBoardMask(board: List<List<Boolean>>): Long {
+    var mask = 0L
+    for (row in 0 until BLAST_SIZE) for (col in 0 until BLAST_SIZE) {
+        if (board[row][col]) mask = mask or (1L shl (row * BLAST_SIZE + col))
+    }
+    return mask
+}
+
+private fun resolveBlastMask(board: Long, pieceMask: Long): BlastMaskResult {
+    var next = board or pieceMask
+    val rows = BLAST_ROW_MASKS.indices.filter { (next and BLAST_ROW_MASKS[it]) == BLAST_ROW_MASKS[it] }.toSet()
+    val cols = BLAST_COL_MASKS.indices.filter { (next and BLAST_COL_MASKS[it]) == BLAST_COL_MASKS[it] }.toSet()
+    rows.forEach { next = next and BLAST_ROW_MASKS[it].inv() }
+    cols.forEach { next = next and BLAST_COL_MASKS[it].inv() }
+    return BlastMaskResult(next, rows, cols)
+}
+
+private fun canPlayBlastTray(board: Long, shapes: List<BlastShape>): Boolean {
+    val memo = HashMap<Pair<Long, List<Int>>, Boolean>()
+    fun search(currentBoard: Long, remaining: List<BlastShape>): Boolean {
+        if (remaining.isEmpty()) return true
+        val key = currentBoard to remaining.map { it.id }.sorted()
+        memo[key]?.let { return it }
+        for (index in remaining.indices) {
+            val shape = remaining[index]
+            val nextPieces = remaining.filterIndexed { pieceIndex, _ -> pieceIndex != index }
+            for (placement in BLAST_PLACEMENT_MASKS[shape.id].orEmpty()) {
+                if ((currentBoard and placement) == 0L && search(resolveBlastMask(currentBoard, placement).board, nextPieces)) {
+                    memo[key] = true
+                    return true
+                }
+            }
+        }
+        memo[key] = false
+        return false
+    }
+    return search(board, shapes)
+}
+
+private fun blastMoveCount(board: Long, shape: BlastShape): Int =
+    BLAST_PLACEMENT_MASKS[shape.id].orEmpty().count { (board and it) == 0L }
+
+private fun blastBestClear(board: Long, shape: BlastShape): Int =
+    BLAST_PLACEMENT_MASKS[shape.id].orEmpty().asSequence()
+        .filter { (board and it) == 0L }
+        .map { placement ->
+            val resolved = resolveBlastMask(board, placement)
+            resolved.rows.size + resolved.cols.size
+        }
+        .maxOrNull() ?: 0
+
+private fun chooseBlastDirectorMode(board: List<List<Boolean>>, elapsedSeconds: Int, deathThresholdSeconds: Int): BlastDirectorMode {
+    val occupied = board.sumOf { row -> row.count { it } } / (BLAST_SIZE * BLAST_SIZE.toFloat())
+    val fittingKinds = BLAST_SHAPE_TEMPLATES.count { blastHasAnyFit(board, it) }
+    val scarcity = 1f - fittingKinds / BLAST_SHAPE_TEMPLATES.size.toFloat()
+    val timePressure = (elapsedSeconds.toFloat() / deathThresholdSeconds.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val pressure = maxOf(timePressure, scarcity, occupied * 0.72f).coerceIn(0f, 1f)
+    val helpfulChance = (0.34f - 0.24f * pressure).coerceIn(0.08f, 0.34f)
+    val challengeChance = 0.28f + 0.34f * pressure
+    val roll = kotlin.random.Random.nextFloat()
+    return when {
+        roll < helpfulChance -> BlastDirectorMode.HELPFUL
+        roll < helpfulChance + (1f - helpfulChance - challengeChance) -> BlastDirectorMode.PURE_RANDOM
+        else -> BlastDirectorMode.CHALLENGE
+    }
+}
+
+/** Deals a hidden-mode tray with at least one fully playable order whenever the board allows it. */
+private fun randomBlastTray(board: List<List<Boolean>>, mode: BlastDirectorMode): List<BlastPiece?>? {
+    val boardMask = blastBoardMask(board)
+    val fittingShapes = BLAST_SHAPE_TEMPLATES.filter { shape -> blastMoveCount(boardMask, shape) > 0 }
+    if (fittingShapes.isEmpty()) return null
+
+    var bestShapes: List<BlastShape>? = null
+    var bestScore = if (mode == BlastDirectorMode.HELPFUL) Int.MIN_VALUE else Int.MAX_VALUE
+
+    for (attempt in 0 until 96) {
+        val candidate = List(3) { fittingShapes.random() }
+        if (!canPlayBlastTray(boardMask, candidate)) continue
+        if (mode == BlastDirectorMode.PURE_RANDOM) {
+            bestShapes = candidate
+            break
+        }
+        val moves = candidate.sumOf { blastMoveCount(boardMask, it) }
+        val clears = candidate.sumOf { blastBestClear(boardMask, it) }
+        val area = candidate.sumOf { it.blocks.size }
+        val score = when (mode) {
+            BlastDirectorMode.HELPFUL -> clears * 10_000 - moves + area
+            BlastDirectorMode.CHALLENGE -> moves * 100 + clears * 5_000 - area
+            BlastDirectorMode.SUDDEN_DEATH -> moves * 1_000 + clears * 50_000 - area * 10
+            BlastDirectorMode.PURE_RANDOM -> 0
+        }
+        val better = if (mode == BlastDirectorMode.HELPFUL) score > bestScore else score < bestScore
+        if (bestShapes == null || better) {
+            bestShapes = candidate
+            bestScore = score
+        }
+    }
+
+    if (bestShapes == null) {
+        search@ for (pieceCount in 2 downTo 1) {
+            for (attempt in 0 until 160) {
+                val candidate = List(pieceCount) { fittingShapes.random() }
+                if (canPlayBlastTray(boardMask, candidate)) {
+                    bestShapes = candidate
+                    break@search
+                }
+            }
+        }
+    }
+    val chosen = bestShapes ?: listOf(fittingShapes.random())
     val colors = BLAST_PIECE_COLORS.shuffled().take(3)
-    return shapes.mapIndexed { index, shape -> BlastPiece(shape, colors[index]) }
+    return List(3) { index -> chosen.getOrNull(index)?.let { BlastPiece(it, colors[index]) } }
 }
 
 private fun blastOrigin(anchorCol: Int, anchorRow: Int, piece: BlastPiece): Pair<Int, Int> =
@@ -598,13 +711,23 @@ private fun blastOrigin(anchorCol: Int, anchorRow: Int, piece: BlastPiece): Pair
 private fun BlockBlastGame(onBack: () -> Unit) {
     val emptyBoard = remember { List(BLAST_SIZE) { List(BLAST_SIZE) { false } } }
     var board by remember { mutableStateOf(emptyBoard) }
-    var tray by remember { mutableStateOf<List<BlastPiece?>>(randomBlastTray(emptyBoard).orEmpty()) }
+    var gameOver by remember { mutableStateOf(false) }
+    var playSeconds by remember { mutableIntStateOf(0) }
+    var deathThresholdSeconds by remember { mutableIntStateOf(kotlin.random.Random.nextInt(600, 901)) }
+    var suddenDeathActive by remember { mutableStateOf(false) }
+    var suddenDeathTraysRemaining by remember { mutableIntStateOf(0) }
+    var trayIsSuddenDeath by remember { mutableStateOf(false) }
+    var gameSessionId by remember { mutableIntStateOf(0) }
+    var tray by remember {
+        mutableStateOf<List<BlastPiece?>>(
+            randomBlastTray(emptyBoard, chooseBlastDirectorMode(emptyBoard, 0, deathThresholdSeconds)).orEmpty()
+        )
+    }
     var selected by remember { mutableIntStateOf(0) }
     var score by remember { mutableIntStateOf(0) }
     var combo by remember { mutableIntStateOf(0) }
     var turnsWithoutClear by remember { mutableIntStateOf(0) }
     var linesCleared by remember { mutableIntStateOf(0) }
-    var gameOver by remember { mutableStateOf(false) }
     var hint by remember { mutableStateOf("Зажми фигуру внизу и перетащи на поле") }
     var dragPosition by remember { mutableStateOf<Offset?>(null) }
     var dragPieceIndex by remember { mutableIntStateOf(-1) }
@@ -614,6 +737,34 @@ private fun BlockBlastGame(onBack: () -> Unit) {
     val boardColors = MaterialTheme.colorScheme
     fun anyMoves(nextBoard: List<List<Boolean>>, pieces: List<BlastPiece?>): Boolean = pieces.filterNotNull().any { piece ->
         (0 until BLAST_SIZE).any { row -> (0 until BLAST_SIZE).any { col -> canFitBlast(nextBoard, piece, col, row) } }
+    }
+
+    fun dealTray(nextBoard: List<List<Boolean>>, isSuddenDeath: Boolean): List<BlastPiece?>? {
+        val mode = if (isSuddenDeath) BlastDirectorMode.SUDDEN_DEATH
+        else chooseBlastDirectorMode(nextBoard, playSeconds, deathThresholdSeconds)
+        return randomBlastTray(nextBoard, mode)
+    }
+
+    LaunchedEffect(gameSessionId, gameOver) {
+        if (gameOver) return@LaunchedEffect
+        while (true) {
+            delay(1_000)
+            playSeconds++
+            if (!suddenDeathActive && playSeconds >= deathThresholdSeconds) {
+                suddenDeathActive = true
+                suddenDeathTraysRemaining = 2
+            }
+        }
+    }
+
+    fun finishBlastGame(message: String) {
+        gameOver = true
+        playSeconds = 0
+        deathThresholdSeconds = kotlin.random.Random.nextInt(600, 901)
+        suddenDeathActive = false
+        suddenDeathTraysRemaining = 0
+        trayIsSuddenDeath = false
+        hint = message
     }
 
     fun placeAt(anchorRow: Int, anchorCol: Int, pieceIndex: Int = selected) {
@@ -630,7 +781,14 @@ private fun BlockBlastGame(onBack: () -> Unit) {
         val fullCols = (0 until BLAST_SIZE).filter { col -> (0 until BLAST_SIZE).all { row -> placed[row][col] } }.toSet()
         fullRows.forEach { row -> for (col in 0 until BLAST_SIZE) placed[row][col] = false }
         fullCols.forEach { col -> for (row in 0 until BLAST_SIZE) placed[row][col] = false }
-        board = placed.map { it.toList() }
+        val nextBoard = placed.map { it.toList() }
+        val remaining = tray.toMutableList().also { it[pieceIndex] = null }
+        val remainingShapes = remaining.filterNotNull().map { it.shape }
+        if (!canPlayBlastTray(blastBoardMask(nextBoard), remainingShapes)) {
+            hint = "Этот ход перекроет оставшиеся фигуры. Попробуй другую позицию"
+            return
+        }
+        board = nextBoard
 
         val clearCount = fullRows.size + fullCols.size
         score += piece.blocks.size
@@ -650,15 +808,23 @@ private fun BlockBlastGame(onBack: () -> Unit) {
             hint = if (combo > 0) "Комбо ×$combo · успей очистить линию за 2 хода" else "Хороший ход · заполняй ряды или столбцы"
         }
 
-        val remaining = tray.toMutableList().also { it[pieceIndex] = null }
         if (remaining.all { it == null }) {
-            val nextTray = randomBlastTray(board)
+            if (trayIsSuddenDeath) {
+                suddenDeathTraysRemaining = (suddenDeathTraysRemaining - 1).coerceAtLeast(0)
+                if (suddenDeathTraysRemaining == 0) {
+                    tray = remaining
+                    finishBlastGame("Партия завершена · счёт $score")
+                    return
+                }
+            }
+            val nextIsSuddenDeath = suddenDeathActive && suddenDeathTraysRemaining > 0
+            val nextTray = dealTray(board, nextIsSuddenDeath)
             if (nextTray == null) {
                 tray = remaining
-                gameOver = true
-                hint = "Ходов больше нет · счёт $score"
+                finishBlastGame("Ходов больше нет · счёт $score")
             } else {
                 tray = nextTray
+                trayIsSuddenDeath = nextIsSuddenDeath
                 selected = 0
                 hint = if (clearCount > 0) "Новая тройка готова · комбо ×$combo" else "Новая тройка фигур готова"
             }
@@ -666,8 +832,7 @@ private fun BlockBlastGame(onBack: () -> Unit) {
             tray = remaining
             selected = remaining.indexOfFirst { it != null }.coerceAtLeast(0)
             if (!anyMoves(board, remaining)) {
-                gameOver = true
-                hint = "Ни одна оставшаяся фигура не помещается · счёт $score"
+                finishBlastGame("Ни одна оставшаяся фигура не помещается · счёт $score")
             }
         }
     }
@@ -828,7 +993,13 @@ private fun BlockBlastGame(onBack: () -> Unit) {
         }
         if (gameOver) Button(onClick = {
             board = List(BLAST_SIZE) { List(BLAST_SIZE) { false } }
-            tray = randomBlastTray(board).orEmpty()
+            playSeconds = 0
+            deathThresholdSeconds = kotlin.random.Random.nextInt(600, 901)
+            suddenDeathActive = false
+            suddenDeathTraysRemaining = 0
+            trayIsSuddenDeath = false
+            gameSessionId++
+            tray = randomBlastTray(board, chooseBlastDirectorMode(board, playSeconds, deathThresholdSeconds)).orEmpty()
             selected = 0
             score = 0
             combo = 0
