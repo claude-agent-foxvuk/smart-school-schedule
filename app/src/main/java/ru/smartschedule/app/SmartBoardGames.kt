@@ -19,7 +19,7 @@ internal fun ticTacToeWinningLine(board: List<Int>): List<Int>? = TIC_LINES.firs
 
 internal fun ticTacToeWinner(board: List<Int>): Int? = ticTacToeWinningLine(board)?.firstOrNull()?.let { board[it] }
 
-internal const val TIC_BOT_BLUNDER_PROBABILITY = 0.05
+internal const val TIC_BOT_BLUNDER_PROBABILITY = 0.06
 
 private data class TicMoveScore(val cell: Int, val score: Int)
 private val TIC_MOVE_ORDER = listOf(4, 0, 2, 6, 8, 1, 3, 5, 7)
@@ -40,12 +40,14 @@ private fun ticTacToeMoveScores(board: List<Int>): List<TicMoveScore> {
 internal fun ticTacToeBestMove(board: List<Int>): Int =
     ticTacToeMoveScores(board).maxByOrNull { it.score }?.cell ?: -1
 
-/** Plays optimally 95% of the time; on a blunder turn, deliberately chooses a worse legal line. */
+/** Usually chooses an optimal move, with a small chance of selecting a weaker legal move. */
 internal fun ticTacToeChooseMove(board: List<Int>, random: Random = Random.Default): Int {
     val moves = ticTacToeMoveScores(board)
     if (moves.isEmpty()) return -1
     val bestScore = moves.maxOf { it.score }
     val bestMove = moves.first { it.score == bestScore }.cell
+    // Never trade a forced win for a draw or loss; mistakes only apply when winning is impossible.
+    if (bestScore > 0) return bestMove
     val roll = random.nextDouble()
     if (roll >= TIC_BOT_BLUNDER_PROBABILITY) return bestMove
     val suboptimalMoves = moves.filter { it.score < bestScore }

@@ -84,7 +84,7 @@ private enum class ArcadeGame(
     TETRIS("Тетрис", "Собирай линии из падающих фигур", Color(0xFF7972DB), "Головоломка · поворот фигур"),
     BLOCK_BLAST("Блок-бласт", "Заполняй ряды и столбцы блоками", Color(0xFFE58B59), "Пазл · ход за ходом"),
     DOODLE_JUMP("Doodle Jump", "Прыгай выше по платформам", Color(0xFF2A9DB3), "верiти"),
-    TIC_TAC_TOE("Крестики-нолики", "Сыграй против безошибочного бота", Color(0xFF8966D8), "Стратегия · minimax без случайных ошибок"),
+    TIC_TAC_TOE("Крестики-нолики", "Сыграй с ботом", Color(0xFF8966D8), "Бот может ошибаться"),
     BATTLESHIP("Морской бой", "Найди и потопи весь вражеский флот", Color(0xFF328DB4), "Стратегия · поиск по вероятностной карте")
 }
 
@@ -1303,7 +1303,7 @@ private fun TicTacToeGame(onBack: () -> Unit) {
                 board = next
                 when {
                     ticTacToeWinner(next) == TIC_BOT -> { botWins++; status = "Бот нашёл победную комбинацию" }
-                    next.none { it == TIC_EMPTY } -> { draws++; status = "Ничья · бот не допускает поражения" }
+                    next.none { it == TIC_EMPTY } -> { draws++; status = "Ничья · партия завершилась без победителя" }
                     else -> status = "Твой ход · найди способ не проиграть"
                 }
             }
@@ -1316,8 +1316,8 @@ private fun TicTacToeGame(onBack: () -> Unit) {
         val next = board.toMutableList().also { it[cell] = TIC_HUMAN }
         board = next
         when {
-            ticTacToeWinner(next) == TIC_HUMAN -> { humanWins++; status = "Ты победил! Такого почти не бывает против идеальной игры" }
-            next.none { it == TIC_EMPTY } -> { draws++; status = "Ничья · идеальная защита с обеих сторон" }
+            ticTacToeWinner(next) == TIC_HUMAN -> { humanWins++; status = "Ты победил! Бот ошибся" }
+            next.none { it == TIC_EMPTY } -> { draws++; status = "Ничья · партия завершилась без победителя" }
             else -> { botTurn = true; status = "Бот просчитывает все продолжения…" }
         }
     }
@@ -1370,7 +1370,7 @@ private fun TicTacToeGame(onBack: () -> Unit) {
             MiniStat("БОТ · O", botWins, MaterialTheme.colorScheme.primaryContainer)
             MiniStat("НИЧЬИ", draws, MaterialTheme.colorScheme.tertiaryContainer)
         }
-        Text("Бот просчитывает все продолжения; в 95% ходов играет идеально, но иногда (5%) может ошибиться - используй шанс!", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Бот стремится выиграть, а если это невозможно - добиться ничьей. Он может ошибаться.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (roundOver) FilledTonalButton(
             onClick = { board = List(9) { TIC_EMPTY }; botTurn = false; status = "Ты ходишь первым · X" },
             modifier = Modifier.fillMaxWidth()

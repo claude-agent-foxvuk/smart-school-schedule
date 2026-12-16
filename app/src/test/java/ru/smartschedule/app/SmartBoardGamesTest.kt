@@ -20,14 +20,14 @@ class SmartBoardGamesTest {
     }
 
     @Test
-    fun ticTacToeBotBlundersAtAboutFivePercentWhenAWeakerMoveExists() {
+    fun ticTacToeBotBlundersAtAboutSixPercentWhenAWeakerMoveExists() {
         val board = listOf(TIC_HUMAN, TIC_EMPTY, TIC_EMPTY, TIC_EMPTY, TIC_EMPTY, TIC_EMPTY, TIC_EMPTY, TIC_EMPTY, TIC_EMPTY)
         val best = ticTacToeBestMove(board)
         assertEquals(4, best)
         val random = Random(90210)
         val turns = 500
         val blunders = (0 until turns).count { ticTacToeChooseMove(board, random) != best }
-        assertTrue("Expected a small, non-zero number of deliberate blunders: $blunders", blunders in 10..40)
+        assertTrue("Expected a small, non-zero number of deliberate blunders: $blunders", blunders in 15..45)
     }
 
     @Test
