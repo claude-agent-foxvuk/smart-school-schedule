@@ -703,6 +703,18 @@ private fun randomBlastTray(board: List<List<Boolean>>, mode: BlastDirectorMode)
     return List(3) { index -> chosen.getOrNull(index)?.let { BlastPiece(it, colors[index]) } }
 }
 
+/** Occasionally deals a deliberately unplayable piece during the hidden endgame pressure. */
+private fun randomBlastFailureTray(board: List<List<Boolean>>, failureChance: Float): List<BlastPiece?>? {
+    if (kotlin.random.Random.nextFloat() >= failureChance) return null
+    val mask = blastBoardMask(board)
+    val playable = BLAST_SHAPE_TEMPLATES.filter { blastMoveCount(mask, it) > 0 }
+    val impossible = BLAST_SHAPE_TEMPLATES.filter { blastMoveCount(mask, it) == 0 }
+    if (playable.isEmpty() || impossible.isEmpty()) return null
+    val shapes = listOf(playable.random(), impossible.random(), BLAST_SHAPE_TEMPLATES.random()).shuffled()
+    val colors = BLAST_PIECE_COLORS.shuffled().take(3)
+    return shapes.mapIndexed { index, shape -> BlastPiece(shape, colors[index]) }
+}
+
 private fun blastOrigin(anchorCol: Int, anchorRow: Int, piece: BlastPiece): Pair<Int, Int> =
     (anchorCol - piece.width / 2).coerceIn(0, BLAST_SIZE - piece.width) to
         (anchorRow - piece.height / 2).coerceIn(0, BLAST_SIZE - piece.height)
@@ -715,7 +727,7 @@ private fun BlockBlastGame(onBack: () -> Unit) {
     var playSeconds by remember { mutableIntStateOf(0) }
     var deathThresholdSeconds by remember { mutableIntStateOf(kotlin.random.Random.nextInt(600, 901)) }
     var suddenDeathActive by remember { mutableStateOf(false) }
-    var suddenDeathTraysRemaining by remember { mutableIntStateOf(0) }
+    var suddenDeathTraysSurvived by remember { mutableIntStateOf(0) }
     var trayIsSuddenDeath by remember { mutableStateOf(false) }
     var gameSessionId by remember { mutableIntStateOf(0) }
     var tray by remember {
@@ -740,9 +752,13 @@ private fun BlockBlastGame(onBack: () -> Unit) {
     }
 
     fun dealTray(nextBoard: List<List<Boolean>>, isSuddenDeath: Boolean): List<BlastPiece?>? {
-        val mode = if (isSuddenDeath) BlastDirectorMode.SUDDEN_DEATH
-        else chooseBlastDirectorMode(nextBoard, playSeconds, deathThresholdSeconds)
-        return randomBlastTray(nextBoard, mode)
+        if (isSuddenDeath) {
+            val failureChance = (0.15f + suddenDeathTraysSurvived * 0.20f).coerceAtMost(1f)
+            val failureTray = randomBlastFailureTray(nextBoard, failureChance)
+            if (failureTray != null) return failureTray
+            return randomBlastTray(nextBoard, BlastDirectorMode.SUDDEN_DEATH)
+        }
+        return randomBlastTray(nextBoard, chooseBlastDirectorMode(nextBoard, playSeconds, deathThresholdSeconds))
     }
 
     LaunchedEffect(gameSessionId, gameOver) {
@@ -752,7 +768,7 @@ private fun BlockBlastGame(onBack: () -> Unit) {
             playSeconds++
             if (!suddenDeathActive && playSeconds >= deathThresholdSeconds) {
                 suddenDeathActive = true
-                suddenDeathTraysRemaining = 2
+                suddenDeathTraysSurvived = 0
             }
         }
     }
@@ -762,7 +778,7 @@ private fun BlockBlastGame(onBack: () -> Unit) {
         playSeconds = 0
         deathThresholdSeconds = kotlin.random.Random.nextInt(600, 901)
         suddenDeathActive = false
-        suddenDeathTraysRemaining = 0
+        suddenDeathTraysSurvived = 0
         trayIsSuddenDeath = false
         hint = message
     }
@@ -784,7 +800,7 @@ private fun BlockBlastGame(onBack: () -> Unit) {
         val nextBoard = placed.map { it.toList() }
         val remaining = tray.toMutableList().also { it[pieceIndex] = null }
         val remainingShapes = remaining.filterNotNull().map { it.shape }
-        if (!canPlayBlastTray(blastBoardMask(nextBoard), remainingShapes)) {
+        if (!trayIsSuddenDeath && !canPlayBlastTray(blastBoardMask(nextBoard), remainingShapes)) {
             hint = "Этот ход перекроет оставшиеся фигуры. Попробуй другую позицию"
             return
         }
@@ -809,15 +825,8 @@ private fun BlockBlastGame(onBack: () -> Unit) {
         }
 
         if (remaining.all { it == null }) {
-            if (trayIsSuddenDeath) {
-                suddenDeathTraysRemaining = (suddenDeathTraysRemaining - 1).coerceAtLeast(0)
-                if (suddenDeathTraysRemaining == 0) {
-                    tray = remaining
-                    finishBlastGame("Партия завершена · счёт $score")
-                    return
-                }
-            }
-            val nextIsSuddenDeath = suddenDeathActive && suddenDeathTraysRemaining > 0
+            if (trayIsSuddenDeath) suddenDeathTraysSurvived++
+            val nextIsSuddenDeath = suddenDeathActive
             val nextTray = dealTray(board, nextIsSuddenDeath)
             if (nextTray == null) {
                 tray = remaining
@@ -996,7 +1005,7 @@ private fun BlockBlastGame(onBack: () -> Unit) {
             playSeconds = 0
             deathThresholdSeconds = kotlin.random.Random.nextInt(600, 901)
             suddenDeathActive = false
-            suddenDeathTraysRemaining = 0
+            suddenDeathTraysSurvived = 0
             trayIsSuddenDeath = false
             gameSessionId++
             tray = randomBlastTray(board, chooseBlastDirectorMode(board, playSeconds, deathThresholdSeconds)).orEmpty()
